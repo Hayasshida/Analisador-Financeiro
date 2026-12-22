@@ -57,7 +57,7 @@ export function AuthenticatedShell({
     return () => {
       active = false;
     };
-  }, [app, user.id]);
+  }, [app]);
 
   return (
     <div className="shell-layout">
@@ -154,7 +154,7 @@ export function AuthenticatedShell({
             </section>
           </>
         ) : activeSection === "bank-accounts" ? (
-          <BankAccountsPanel app={app} user={user} />
+          <BankAccountsPanel app={app} />
         ) : (
           <UserAreaPanel
             app={app}

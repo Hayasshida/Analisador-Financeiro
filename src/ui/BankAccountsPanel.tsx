@@ -4,7 +4,6 @@ import {
   type App,
   type BankAccount,
   type BankAccountType,
-  type User,
 } from "../packages/finance-app";
 import {
   formatCentsAsBrl,
@@ -17,7 +16,6 @@ type AccountView = "active" | "archived";
 
 interface BankAccountsPanelProps {
   readonly app: App;
-  readonly user: User;
 }
 
 interface BankAccountFormValues {
@@ -324,7 +322,7 @@ function BankAccountCard({
   );
 }
 
-export function BankAccountsPanel({ app, user }: BankAccountsPanelProps) {
+export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
   const [activeAccounts, setActiveAccounts] = useState<BankAccount[]>([]);
   const [archivedAccounts, setArchivedAccounts] = useState<BankAccount[]>([]);
   const [view, setView] = useState<AccountView>("active");
@@ -388,7 +386,7 @@ export function BankAccountsPanel({ app, user }: BankAccountsPanelProps) {
     return () => {
       active = false;
     };
-  }, [app, user.id, resetForm]);
+  }, [app, resetForm]);
 
   const visibleAccounts =
     view === "active" ? activeAccounts : archivedAccounts;
