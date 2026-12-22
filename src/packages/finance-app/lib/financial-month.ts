@@ -43,7 +43,8 @@ export function getFinancialMonthWindow(
   const startDate = formatIsoDate(year, month, startDay);
   const nextMonthYear = month === 12 ? year + 1 : year;
   const nextMonth = month === 12 ? 1 : month + 1;
-  const endUtc = new Date(Date.UTC(nextMonthYear, nextMonth - 1, startDay - 1));
+  const endUtc = new Date(0);
+  endUtc.setUTCFullYear(nextMonthYear, nextMonth - 1, startDay - 1);
   const endDate = formatIsoDate(
     endUtc.getUTCFullYear(),
     endUtc.getUTCMonth() + 1,

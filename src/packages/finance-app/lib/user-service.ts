@@ -12,32 +12,11 @@ import type {
   UpdateUserProfileInput,
   User,
 } from "./types";
-
-interface UserProfileRow {
-  id: string;
-  username: string;
-  name: string;
-  expected_monthly_income_cents: number | null;
-  financial_month_start_day: number;
-  created_at: string;
-  updated_at: string;
-}
+import { mapUserRow, type UserProfileRow } from "./user-row";
 
 interface UserPasswordRow {
   password_hash: string;
   password_salt: string;
-}
-
-function mapUserProfileRow(row: UserProfileRow): User {
-  return {
-    id: row.id,
-    username: row.username,
-    name: row.name,
-    expectedMonthlyIncomeCents: row.expected_monthly_income_cents,
-    financialMonthStartDay: row.financial_month_start_day,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
 }
 
 function assertValidExpectedMonthlyIncomeCents(value: number | null): void {
@@ -57,7 +36,7 @@ export function createUserService(
   requireCurrentUser: () => User,
   syncCurrentUser: (user: User) => void,
 ): App["user"] {
-  async function loadUserById(userId: string): Promise<User> {
+  async function refreshCurrentUser(userId: string): Promise<User> {
     const rows = await db.select<UserProfileRow>(
       `SELECT id, username, name, expected_monthly_income_cents,
               financial_month_start_day, created_at, updated_at
@@ -72,7 +51,7 @@ export function createUserService(
         "Sessão inválida. Faça login novamente.",
       );
     }
-    const user = mapUserProfileRow(row);
+    const user = mapUserRow(row);
     syncCurrentUser(user);
     return { ...user };
   }
@@ -80,7 +59,7 @@ export function createUserService(
   return {
     async get(): Promise<User> {
       const current = requireCurrentUser();
-      return loadUserById(current.id);
+      return refreshCurrentUser(current.id);
     },
 
     async updateProfile(input: UpdateUserProfileInput): Promise<User> {
@@ -111,7 +90,7 @@ export function createUserService(
         ],
       );
 
-      return loadUserById(current.id);
+      return refreshCurrentUser(current.id);
     },
 
     async changePassword(input: ChangePasswordInput): Promise<void> {
@@ -163,7 +142,7 @@ export function createUserService(
         [hash, salt, now, current.id],
       );
 
-      await loadUserById(current.id);
+      await refreshCurrentUser(current.id);
     },
   };
 }

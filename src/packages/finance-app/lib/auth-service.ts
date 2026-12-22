@@ -7,29 +7,11 @@ import {
   verifyPassword,
 } from "./password";
 import type { App, LoginInput, RegisterUserInput, User } from "./types";
+import { mapUserRow, type UserProfileRow } from "./user-row";
 
-interface UserRow {
-  id: string;
-  username: string;
-  name: string;
+interface UserRow extends UserProfileRow {
   password_hash: string;
   password_salt: string;
-  expected_monthly_income_cents: number | null;
-  financial_month_start_day: number;
-  created_at: string;
-  updated_at: string;
-}
-
-function mapUserRow(row: UserRow): User {
-  return {
-    id: row.id,
-    username: row.username,
-    name: row.name,
-    expectedMonthlyIncomeCents: row.expected_monthly_income_cents,
-    financialMonthStartDay: row.financial_month_start_day,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
 }
 
 function normalizeUsername(username: string): string {

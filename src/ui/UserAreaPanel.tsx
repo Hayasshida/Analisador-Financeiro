@@ -4,7 +4,7 @@ import {
   type App,
   type User,
 } from "../packages/finance-app";
-import { formatCentsForInput, parseBrlInputToCents } from "./brl";
+import { formatCentsForInput, parseOptionalNonNegativeBrlCents } from "./brl";
 import { getErrorMessage } from "./error-message";
 
 interface UserAreaPanelProps {
@@ -33,11 +33,7 @@ function parseIntegerInput(raw: string): number {
   return Number.parseInt(trimmed, 10);
 }
 
-export function UserAreaPanel({
-  app,
-  user,
-  onUserUpdated,
-}: UserAreaPanelProps) {
+function UserProfileForm({ app, user, onUserUpdated }: UserAreaPanelProps) {
   const [name, setName] = useState(user.name);
   const [incomeInput, setIncomeInput] = useState(() =>
     formatCentsForInput(user.expectedMonthlyIncomeCents),
@@ -45,16 +41,9 @@ export function UserAreaPanel({
   const [startDayInput, setStartDayInput] = useState(
     String(user.financialMonthStartDay),
   );
-  const [profileSaving, setProfileSaving] = useState(false);
-  const [profileError, setProfileError] = useState<string | null>(null);
-  const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
-
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [passwordSaving, setPasswordSaving] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const parsedPreviewDay = parseIntegerInput(startDayInput);
   const previewWindow =
@@ -64,20 +53,22 @@ export function UserAreaPanel({
       ? getFinancialMonthWindow(getCurrentReferenceMonth(), parsedPreviewDay)
       : null;
 
-  async function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setProfileError(null);
-    setProfileSuccess(null);
+    setErrorMessage(null);
+    setSuccessMessage(null);
 
-    const parsedIncome = parseBrlInputToCents(incomeInput);
+    const parsedIncome = parseOptionalNonNegativeBrlCents(incomeInput);
     if (!parsedIncome.ok) {
-      setProfileError(parsedIncome.error);
+      setErrorMessage(
+        "Informe uma renda mensal válida em R$ (ex.: 5.000,00) ou deixe em branco.",
+      );
       return;
     }
 
     const startDay = parseIntegerInput(startDayInput);
 
-    setProfileSaving(true);
+    setSaving(true);
     try {
       const updated = await app.user.updateProfile({
         name,
@@ -88,25 +79,130 @@ export function UserAreaPanel({
       setIncomeInput(formatCentsForInput(updated.expectedMonthlyIncomeCents));
       setStartDayInput(String(updated.financialMonthStartDay));
       onUserUpdated(updated);
-      setProfileSuccess("Dados do usuário atualizados com sucesso.");
+      setSuccessMessage("Dados do usuário atualizados com sucesso.");
     } catch (error) {
-      setProfileError(getErrorMessage(error));
+      setErrorMessage(getErrorMessage(error));
     } finally {
-      setProfileSaving(false);
+      setSaving(false);
     }
   }
 
-  async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
+  return (
+    <section className="panel" aria-labelledby="user-profile-heading">
+      <div className="panel-header">
+        <h1 id="user-profile-heading">Área do Usuário</h1>
+      </div>
+      <p className="panel-description">
+        Gerencie seus dados cadastrais, renda mensal esperada e o dia de início
+        do seu <strong>Mês Financeiro</strong> para o Usuário{" "}
+        <strong>@{user.username}</strong>.
+      </p>
+
+      <form className="settings-form" onSubmit={handleSubmit} noValidate>
+        <div className="field">
+          <label htmlFor="profile-name">Nome</label>
+          <input
+            id="profile-name"
+            name="name"
+            type="text"
+            autoComplete="name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            disabled={saving}
+            required
+          />
+        </div>
+
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="profile-income">Renda mensal esperada (R$)</label>
+            <input
+              id="profile-income"
+              name="expectedMonthlyIncome"
+              type="text"
+              inputMode="decimal"
+              placeholder="Ex.: 5.000,00 (opcional)"
+              value={incomeInput}
+              onChange={(event) => setIncomeInput(event.target.value)}
+              disabled={saving}
+            />
+            <span className="field-hint">
+              Deixe em branco para remover a renda mensal esperada.
+            </span>
+          </div>
+
+          <div className="field">
+            <label htmlFor="profile-start-day">
+              Dia de início do Mês Financeiro
+            </label>
+            <input
+              id="profile-start-day"
+              name="financialMonthStartDay"
+              type="number"
+              min={1}
+              max={28}
+              step={1}
+              value={startDayInput}
+              onChange={(event) => setStartDayInput(event.target.value)}
+              disabled={saving}
+              required
+            />
+            <span className="field-hint">
+              Escolha um dia entre 1 e 28 (padrão: dia 1).
+            </span>
+          </div>
+        </div>
+
+        {previewWindow && (
+          <p className="window-preview">
+            Exemplo de <strong>Mês Financeiro</strong> (
+            {previewWindow.referenceMonth}):{" "}
+            <strong>{formatIsoDatePtBr(previewWindow.startDate)}</strong> até{" "}
+            <strong>{formatIsoDatePtBr(previewWindow.endDate)}</strong>.
+          </p>
+        )}
+
+        {errorMessage && (
+          <p className="error-banner" role="alert">
+            {errorMessage}
+          </p>
+        )}
+
+        {successMessage && (
+          <p className="success-banner" role="status">
+            {successMessage}
+          </p>
+        )}
+
+        <div className="form-actions">
+          <button type="submit" className="primary-button" disabled={saving}>
+            {saving ? "Salvando..." : "Salvar alterações"}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function ChangePasswordForm({ app }: { readonly app: App }) {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setPasswordError(null);
-    setPasswordSuccess(null);
+    setErrorMessage(null);
+    setSuccessMessage(null);
 
     if (newPassword !== confirmPassword) {
-      setPasswordError("A nova senha e a confirmação não coincidem.");
+      setErrorMessage("A nova senha e a confirmação não coincidem.");
       return;
     }
 
-    setPasswordSaving(true);
+    setSaving(true);
     try {
       await app.user.changePassword({
         currentPassword,
@@ -115,200 +211,101 @@ export function UserAreaPanel({
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setPasswordSuccess("Senha alterada com sucesso.");
+      setSuccessMessage("Senha alterada com sucesso.");
     } catch (error) {
-      setPasswordError(getErrorMessage(error));
+      setErrorMessage(getErrorMessage(error));
     } finally {
-      setPasswordSaving(false);
+      setSaving(false);
     }
   }
 
   return (
-    <>
-      <section className="panel" aria-labelledby="user-profile-heading">
-        <div className="panel-header">
-          <h1 id="user-profile-heading">Área do Usuário</h1>
+    <section className="panel" aria-labelledby="change-password-heading">
+      <div className="panel-header">
+        <h2 id="change-password-heading">Alterar senha</h2>
+      </div>
+      <p className="panel-description">
+        Informe sua senha atual para definir uma nova senha de acesso local.
+      </p>
+
+      <form className="settings-form" onSubmit={handleSubmit} noValidate>
+        <div className="field">
+          <label htmlFor="password-current">Senha atual</label>
+          <input
+            id="password-current"
+            name="currentPassword"
+            type="password"
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={(event) => setCurrentPassword(event.target.value)}
+            disabled={saving}
+            required
+          />
         </div>
-        <p className="panel-description">
-          Gerencie seus dados cadastrais, renda mensal esperada e o dia de início
-          do seu <strong>Mês Financeiro</strong> para o Usuário{" "}
-          <strong>@{user.username}</strong>.
-        </p>
 
-        <form
-          className="settings-form"
-          onSubmit={handleProfileSubmit}
-          noValidate
-        >
+        <div className="form-grid">
           <div className="field">
-            <label htmlFor="profile-name">Nome</label>
+            <label htmlFor="password-new">Nova senha</label>
             <input
-              id="profile-name"
-              name="name"
-              type="text"
-              autoComplete="name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              disabled={profileSaving}
-              required
-            />
-          </div>
-
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="profile-income">Renda mensal esperada (R$)</label>
-              <input
-                id="profile-income"
-                name="expectedMonthlyIncome"
-                type="text"
-                inputMode="decimal"
-                placeholder="Ex.: 5.000,00 (opcional)"
-                value={incomeInput}
-                onChange={(event) => setIncomeInput(event.target.value)}
-                disabled={profileSaving}
-              />
-              <span className="field-hint">
-                Deixe em branco para remover a renda mensal esperada.
-              </span>
-            </div>
-
-            <div className="field">
-              <label htmlFor="profile-start-day">
-                Dia de início do Mês Financeiro
-              </label>
-              <input
-                id="profile-start-day"
-                name="financialMonthStartDay"
-                type="number"
-                min={1}
-                max={28}
-                step={1}
-                value={startDayInput}
-                onChange={(event) => setStartDayInput(event.target.value)}
-                disabled={profileSaving}
-                required
-              />
-              <span className="field-hint">
-                Escolha um dia entre 1 e 28 (padrão: dia 1).
-              </span>
-            </div>
-          </div>
-
-          {previewWindow && (
-            <p className="window-preview">
-              Exemplo de <strong>Mês Financeiro</strong> (
-              {previewWindow.referenceMonth}):{" "}
-              <strong>{formatIsoDatePtBr(previewWindow.startDate)}</strong> até{" "}
-              <strong>{formatIsoDatePtBr(previewWindow.endDate)}</strong>.
-            </p>
-          )}
-
-          {profileError && (
-            <p className="error-banner" role="alert">
-              {profileError}
-            </p>
-          )}
-
-          {profileSuccess && (
-            <p className="success-banner" role="status">
-              {profileSuccess}
-            </p>
-          )}
-
-          <div className="form-actions">
-            <button
-              type="submit"
-              className="primary-button"
-              disabled={profileSaving}
-            >
-              {profileSaving ? "Salvando..." : "Salvar alterações"}
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <section className="panel" aria-labelledby="change-password-heading">
-        <div className="panel-header">
-          <h2 id="change-password-heading">Alterar senha</h2>
-        </div>
-        <p className="panel-description">
-          Informe sua senha atual para definir uma nova senha de acesso local.
-        </p>
-
-        <form
-          className="settings-form"
-          onSubmit={handlePasswordSubmit}
-          noValidate
-        >
-          <div className="field">
-            <label htmlFor="password-current">Senha atual</label>
-            <input
-              id="password-current"
-              name="currentPassword"
+              id="password-new"
+              name="newPassword"
               type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-              disabled={passwordSaving}
+              autoComplete="new-password"
+              placeholder="Mínimo de 6 caracteres"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              disabled={saving}
               required
             />
           </div>
 
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="password-new">Nova senha</label>
-              <input
-                id="password-new"
-                name="newPassword"
-                type="password"
-                autoComplete="new-password"
-                placeholder="Mínimo de 6 caracteres"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-                disabled={passwordSaving}
-                required
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="password-confirm">Confirmar nova senha</label>
-              <input
-                id="password-confirm"
-                name="confirmPassword"
-                type="password"
-                autoComplete="new-password"
-                placeholder="Repita a nova senha"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                disabled={passwordSaving}
-                required
-              />
-            </div>
+          <div className="field">
+            <label htmlFor="password-confirm">Confirmar nova senha</label>
+            <input
+              id="password-confirm"
+              name="confirmPassword"
+              type="password"
+              autoComplete="new-password"
+              placeholder="Repita a nova senha"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              disabled={saving}
+              required
+            />
           </div>
+        </div>
 
-          {passwordError && (
-            <p className="error-banner" role="alert">
-              {passwordError}
-            </p>
-          )}
+        {errorMessage && (
+          <p className="error-banner" role="alert">
+            {errorMessage}
+          </p>
+        )}
 
-          {passwordSuccess && (
-            <p className="success-banner" role="status">
-              {passwordSuccess}
-            </p>
-          )}
+        {successMessage && (
+          <p className="success-banner" role="status">
+            {successMessage}
+          </p>
+        )}
 
-          <div className="form-actions">
-            <button
-              type="submit"
-              className="primary-button"
-              disabled={passwordSaving}
-            >
-              {passwordSaving ? "Alterando..." : "Alterar senha"}
-            </button>
-          </div>
-        </form>
-      </section>
+        <div className="form-actions">
+          <button type="submit" className="primary-button" disabled={saving}>
+            {saving ? "Alterando..." : "Alterar senha"}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+export function UserAreaPanel({
+  app,
+  user,
+  onUserUpdated,
+}: UserAreaPanelProps) {
+  return (
+    <>
+      <UserProfileForm app={app} user={user} onUserUpdated={onUserUpdated} />
+      <ChangePasswordForm app={app} />
     </>
   );
 }

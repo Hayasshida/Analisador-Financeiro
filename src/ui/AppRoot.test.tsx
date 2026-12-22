@@ -16,6 +16,20 @@ async function setupUiTest() {
   return { app, db, user };
 }
 
+async function loginViaUi(
+  user: ReturnType<typeof userEvent.setup>,
+  username: string,
+  password: string,
+) {
+  const loginInput = screen.getByLabelText(/^login$/i);
+  const passwordInput = screen.getByLabelText(/^senha$/i);
+  await user.clear(loginInput);
+  await user.type(loginInput, username);
+  await user.clear(passwordInput);
+  await user.type(passwordInput, password);
+  await user.click(screen.getByRole("button", { name: /^entrar$/i }));
+}
+
 describe("Auth and authenticated shell UI", () => {
   it("starts on login screen, shows offline password recovery notice on registration, seeds Categorias, and supports logout", async () => {
     const { user } = await setupUiTest();
@@ -125,9 +139,7 @@ describe("Área do Usuário UI", () => {
       password: "senha-forte-123",
     });
 
-    await user.type(screen.getByLabelText(/^login$/i), "ana");
-    await user.type(screen.getByLabelText(/^senha$/i), "senha-forte-123");
-    await user.click(screen.getByRole("button", { name: /^entrar$/i }));
+    await loginViaUi(user, "ana", "senha-forte-123");
 
     expect(
       await screen.findByRole("heading", { name: /olá, ana silva/i }),
@@ -156,9 +168,7 @@ describe("Área do Usuário UI", () => {
     expect(app.auth.getCurrentUser()?.expectedMonthlyIncomeCents).toBe(525_075);
 
     await user.click(screen.getByRole("button", { name: /^sair$/i }));
-    await user.type(screen.getByLabelText(/^login$/i), "ana");
-    await user.type(screen.getByLabelText(/^senha$/i), "senha-forte-123");
-    await user.click(screen.getByRole("button", { name: /^entrar$/i }));
+    await loginViaUi(user, "ana", "senha-forte-123");
 
     expect(
       await screen.findByRole("heading", { name: /olá, ana carolina/i }),
@@ -190,9 +200,7 @@ describe("Área do Usuário UI", () => {
       password: "senha-correta",
     });
 
-    await user.type(screen.getByLabelText(/^login$/i), "carlos");
-    await user.type(screen.getByLabelText(/^senha$/i), "senha-correta");
-    await user.click(screen.getByRole("button", { name: /^entrar$/i }));
+    await loginViaUi(user, "carlos", "senha-correta");
 
     await screen.findByRole("heading", { name: /olá, carlos lima/i });
     await user.click(screen.getByRole("button", { name: /área do usuário/i }));
@@ -221,9 +229,7 @@ describe("Área do Usuário UI", () => {
       password: "senha-antiga",
     });
 
-    await user.type(screen.getByLabelText(/^login$/i), "marina");
-    await user.type(screen.getByLabelText(/^senha$/i), "senha-antiga");
-    await user.click(screen.getByRole("button", { name: /^entrar$/i }));
+    await loginViaUi(user, "marina", "senha-antiga");
 
     await screen.findByRole("heading", { name: /olá, marina souza/i });
     await user.click(screen.getByRole("button", { name: /área do usuário/i }));
@@ -261,16 +267,12 @@ describe("Área do Usuário UI", () => {
 
     await user.click(screen.getByRole("button", { name: /^sair$/i }));
 
-    await user.type(screen.getByLabelText(/^login$/i), "marina");
-    await user.type(screen.getByLabelText(/^senha$/i), "senha-antiga");
-    await user.click(screen.getByRole("button", { name: /^entrar$/i }));
+    await loginViaUi(user, "marina", "senha-antiga");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /login ou senha inválidos/i,
     );
 
-    await user.clear(screen.getByLabelText(/^senha$/i));
-    await user.type(screen.getByLabelText(/^senha$/i), "nova-senha-456");
-    await user.click(screen.getByRole("button", { name: /^entrar$/i }));
+    await loginViaUi(user, "marina", "nova-senha-456");
     expect(
       await screen.findByRole("heading", { name: /olá, marina souza/i }),
     ).toBeInTheDocument();

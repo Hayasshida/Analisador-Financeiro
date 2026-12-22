@@ -1,9 +1,6 @@
 export type ParseBrlResult =
   | { readonly ok: true; readonly value: number | null }
-  | { readonly ok: false; readonly error: string };
-
-const INVALID_INCOME_MESSAGE =
-  "Informe uma renda mensal válida em R$ (ex.: 5.000,00) ou deixe em branco.";
+  | { readonly ok: false };
 
 function formatThousandsPtBr(integerDigits: string): string {
   return integerDigits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
@@ -13,16 +10,21 @@ export function formatCentsForInput(cents: number | null): string {
   if (cents === null) {
     return "";
   }
-  const integerPart = Math.trunc(cents / 100);
-  const decimalPart = Math.abs(cents % 100);
-  return `${formatThousandsPtBr(String(integerPart))},${String(decimalPart).padStart(2, "0")}`;
+  const sign = cents < 0 ? "-" : "";
+  const absCents = Math.abs(cents);
+  const integerPart = Math.trunc(absCents / 100);
+  const decimalPart = absCents % 100;
+  return `${sign}${formatThousandsPtBr(String(integerPart))},${String(decimalPart).padStart(2, "0")}`;
 }
 
 export function formatCentsAsBrl(cents: number): string {
+  if (cents < 0) {
+    return `-R$ ${formatCentsForInput(Math.abs(cents))}`;
+  }
   return `R$ ${formatCentsForInput(cents)}`;
 }
 
-export function parseBrlInputToCents(raw: string): ParseBrlResult {
+export function parseOptionalNonNegativeBrlCents(raw: string): ParseBrlResult {
   const trimmed = raw.trim();
   if (!trimmed) {
     return { ok: true, value: null };
@@ -30,7 +32,7 @@ export function parseBrlInputToCents(raw: string): ParseBrlResult {
 
   const withoutPrefix = trimmed.replace(/^R\$\s*/i, "").trim();
   if (!withoutPrefix || withoutPrefix.startsWith("-")) {
-    return { ok: false, error: INVALID_INCOME_MESSAGE };
+    return { ok: false };
   }
 
   let integerDigits: string;
@@ -39,14 +41,14 @@ export function parseBrlInputToCents(raw: string): ParseBrlResult {
   if (withoutPrefix.includes(",")) {
     const parts = withoutPrefix.split(",");
     if (parts.length !== 2) {
-      return { ok: false, error: INVALID_INCOME_MESSAGE };
+      return { ok: false };
     }
     const [rawInt = "", rawDec = ""] = parts;
     if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(rawInt)) {
-      return { ok: false, error: INVALID_INCOME_MESSAGE };
+      return { ok: false };
     }
     if (!/^\d{1,2}$/.test(rawDec)) {
-      return { ok: false, error: INVALID_INCOME_MESSAGE };
+      return { ok: false };
     }
     integerDigits = rawInt.replace(/\./g, "");
     decimalDigits = rawDec.padEnd(2, "0");
@@ -59,13 +61,13 @@ export function parseBrlInputToCents(raw: string): ParseBrlResult {
       integerDigits = withoutPrefix.replace(/\./g, "");
       decimalDigits = "00";
     } else {
-      return { ok: false, error: INVALID_INCOME_MESSAGE };
+      return { ok: false };
     }
   } else if (/^\d+$/.test(withoutPrefix)) {
     integerDigits = withoutPrefix;
     decimalDigits = "00";
   } else {
-    return { ok: false, error: INVALID_INCOME_MESSAGE };
+    return { ok: false };
   }
 
   const reais = Number.parseInt(integerDigits, 10);
@@ -73,7 +75,7 @@ export function parseBrlInputToCents(raw: string): ParseBrlResult {
   const totalCents = reais * 100 + centavos;
 
   if (!Number.isSafeInteger(totalCents) || totalCents < 0) {
-    return { ok: false, error: INVALID_INCOME_MESSAGE };
+    return { ok: false };
   }
 
   return { ok: true, value: totalCents };

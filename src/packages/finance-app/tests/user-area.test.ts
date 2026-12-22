@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
+import type { SqlExecutor } from "../../database";
 import { useTestDatabase } from "../../../test/test-db";
 import { AppError, createApp } from "../index";
 
 const createTestDb = useTestDatabase();
+
+async function readPasswordRow(db: SqlExecutor, userId: string) {
+  const [row] = await db.select<{
+    password_hash: string;
+    password_salt: string;
+  }>("SELECT password_hash, password_salt FROM users WHERE id = $1", [userId]);
+  return row;
+}
 
 describe("Área do Usuário: profile, expected monthly income, and Mês Financeiro start day", () => {
   it("requires authentication to read or update profile", async () => {
@@ -195,10 +204,7 @@ describe("Área do Usuário: password change", () => {
       password: "senha-bruno",
     });
 
-    const [beforeAna] = await db.select<{
-      password_hash: string;
-      password_salt: string;
-    }>("SELECT password_hash, password_salt FROM users WHERE id = $1", [ana.id]);
+    const beforeAna = await readPasswordRow(db, ana.id);
 
     await app.auth.login({ username: "ana", password: "senha-antiga" });
     await app.user.changePassword({
@@ -206,10 +212,7 @@ describe("Área do Usuário: password change", () => {
       newPassword: "nova-senha-segura",
     });
 
-    const [afterAna] = await db.select<{
-      password_hash: string;
-      password_salt: string;
-    }>("SELECT password_hash, password_salt FROM users WHERE id = $1", [ana.id]);
+    const afterAna = await readPasswordRow(db, ana.id);
 
     expect(afterAna?.password_hash).toMatch(/^pbkdf2-sha256\$\d+\$[0-9a-f]{64}$/);
     expect(afterAna?.password_salt).toMatch(/^[0-9a-f]{32}$/);
@@ -247,10 +250,7 @@ describe("Área do Usuário: password change", () => {
       password: "senha-correta",
     });
 
-    const [before] = await db.select<{
-      password_hash: string;
-      password_salt: string;
-    }>("SELECT password_hash, password_salt FROM users WHERE id = $1", [ana.id]);
+    const before = await readPasswordRow(db, ana.id);
 
     await app.auth.login({ username: "ana", password: "senha-correta" });
 
@@ -264,10 +264,7 @@ describe("Área do Usuário: password change", () => {
       message: "Senha atual incorreta.",
     });
 
-    const [after] = await db.select<{
-      password_hash: string;
-      password_salt: string;
-    }>("SELECT password_hash, password_salt FROM users WHERE id = $1", [ana.id]);
+    const after = await readPasswordRow(db, ana.id);
 
     expect(after).toEqual(before);
 
@@ -288,10 +285,7 @@ describe("Área do Usuário: password change", () => {
       username: "ana",
       password: "senha-correta",
     });
-    const [before] = await db.select<{
-      password_hash: string;
-      password_salt: string;
-    }>("SELECT password_hash, password_salt FROM users WHERE id = $1", [ana.id]);
+    const before = await readPasswordRow(db, ana.id);
 
     await app.auth.login({ username: "ana", password: "senha-correta" });
 
@@ -309,10 +303,7 @@ describe("Área do Usuário: password change", () => {
       }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
 
-    const [after] = await db.select<{
-      password_hash: string;
-      password_salt: string;
-    }>("SELECT password_hash, password_salt FROM users WHERE id = $1", [ana.id]);
+    const after = await readPasswordRow(db, ana.id);
 
     expect(after).toEqual(before);
   });
