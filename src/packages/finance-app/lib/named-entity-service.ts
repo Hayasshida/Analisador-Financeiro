@@ -50,8 +50,8 @@ export function compareByNamePtBr(
   return a.id.localeCompare(b.id);
 }
 
-function normalizeNameKey(name: string): string {
-  return name.normalize("NFC").toLocaleLowerCase("pt-BR");
+export function normalizePtBrText(value: string): string {
+  return value.normalize("NFC").toLocaleLowerCase("pt-BR");
 }
 
 function mapNamedEntityRow(row: NamedEntityRow): NamedEntityRecord {
@@ -108,7 +108,7 @@ export function createNamedEntityService(
     name: string,
     excludeId?: string,
   ): Promise<void> {
-    const targetKey = normalizeNameKey(name);
+    const targetKey = normalizePtBrText(name);
     const existing = await executor.select<{ id: string; name: string }>(
       `SELECT id, name
        FROM ${table}
@@ -117,7 +117,7 @@ export function createNamedEntityService(
     );
     const collision = existing.some(
       (row) =>
-        row.id !== excludeId && normalizeNameKey(row.name) === targetKey,
+        row.id !== excludeId && normalizePtBrText(row.name) === targetKey,
     );
     if (collision) {
       throw alreadyExistsError();

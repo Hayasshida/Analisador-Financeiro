@@ -7,7 +7,7 @@ const ISO_DATE_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 export const MIN_FINANCIAL_MONTH_START_DAY = 1;
 export const MAX_FINANCIAL_MONTH_START_DAY = 28;
 
-export function parseIsoDateParts(isoDate: string): {
+function parseIsoDateParts(isoDate: string): {
   readonly year: number;
   readonly month: number;
   readonly day: number;
@@ -60,12 +60,10 @@ function formatIsoDate(year: number, month: number, day: number): string {
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-export function getFinancialMonthWindow(
-  referenceMonth: string,
-  startDay: number,
-): FinancialMonthWindow {
-  assertValidFinancialMonthStartDay(startDay);
-
+function parseReferenceMonthParts(referenceMonth: string): {
+  readonly year: number;
+  readonly month: number;
+} {
   const match = REFERENCE_MONTH_PATTERN.exec(referenceMonth);
   if (!match) {
     throw new AppError(
@@ -73,9 +71,18 @@ export function getFinancialMonthWindow(
       "Mês de referência inválido. Use o formato AAAA-MM.",
     );
   }
+  return {
+    year: Number.parseInt(match[1]!, 10),
+    month: Number.parseInt(match[2]!, 10),
+  };
+}
 
-  const year = Number.parseInt(match[1]!, 10);
-  const month = Number.parseInt(match[2]!, 10);
+export function getFinancialMonthWindow(
+  referenceMonth: string,
+  startDay: number,
+): FinancialMonthWindow {
+  assertValidFinancialMonthStartDay(startDay);
+  const { year, month } = parseReferenceMonthParts(referenceMonth);
 
   const startDate = formatIsoDate(year, month, startDay);
   const nextMonthYear = month === 12 ? year + 1 : year;
@@ -104,16 +111,14 @@ export function shiftReferenceMonth(
   referenceMonth: string,
   deltaMonths: number,
 ): string {
-  const match = REFERENCE_MONTH_PATTERN.exec(referenceMonth);
-  if (!match || !Number.isInteger(deltaMonths)) {
+  const { year, month } = parseReferenceMonthParts(referenceMonth);
+  if (!Number.isInteger(deltaMonths)) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Mês de referência inválido. Use o formato AAAA-MM.",
+      "Deslocamento de Mês Financeiro inválido.",
     );
   }
 
-  const year = Number.parseInt(match[1]!, 10);
-  const month = Number.parseInt(match[2]!, 10);
   const totalMonths = year * 12 + (month - 1) + deltaMonths;
   const shiftedYear = Math.floor(totalMonths / 12);
   const shiftedMonth = ((totalMonths % 12) + 12) % 12 + 1;

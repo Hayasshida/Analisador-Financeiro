@@ -8,6 +8,7 @@ import {
   assertValidIsoDate,
   getFinancialMonthWindow,
 } from "./financial-month";
+import { normalizePtBrText } from "./named-entity-service";
 import type {
   App,
   ClassifyEntryInput,
@@ -66,22 +67,11 @@ function mapEntryRow(row: EntryRow): Entry {
   };
 }
 
-function normalizeSearchText(value: string): string {
-  return value.normalize("NFC").toLocaleLowerCase("pt-BR");
-}
-
 function entryNotFoundError(): AppError {
   return new AppError("NOT_FOUND", "Lançamento não encontrado.");
 }
 
-function validateEntryFields(input: {
-  readonly bankAccountId: string;
-  readonly amountCents: number;
-  readonly occurredOn: string;
-  readonly description: string;
-  readonly personId?: string | null;
-  readonly categoryId?: string | null;
-}): {
+function validateEntryFields(input: CreateEntryInput | UpdateEntryInput): {
   readonly bankAccountId: string;
   readonly amountCents: number;
   readonly occurredOn: string;
@@ -167,37 +157,22 @@ export function createEntryService(
     }
   }
 
-  async function assertPersonForUser(
+  async function assertOptionalLinkedEntityForUser(
     executor: SqlExecutor,
     userId: string,
-    personId: string | null,
+    entityId: string | null,
+    table: "people" | "categories",
+    notFoundMessage: string,
   ): Promise<void> {
-    if (personId === null) {
+    if (entityId === null) {
       return;
     }
     const rows = await executor.select<{ id: string }>(
-      `SELECT id FROM people WHERE id = $1 AND user_id = $2`,
-      [personId, userId],
+      `SELECT id FROM ${table} WHERE id = $1 AND user_id = $2`,
+      [entityId, userId],
     );
     if (rows.length === 0) {
-      throw new AppError("NOT_FOUND", "Pessoa não encontrada.");
-    }
-  }
-
-  async function assertCategoryForUser(
-    executor: SqlExecutor,
-    userId: string,
-    categoryId: string | null,
-  ): Promise<void> {
-    if (categoryId === null) {
-      return;
-    }
-    const rows = await executor.select<{ id: string }>(
-      `SELECT id FROM categories WHERE id = $1 AND user_id = $2`,
-      [categoryId, userId],
-    );
-    if (rows.length === 0) {
-      throw new AppError("NOT_FOUND", "Categoria não encontrada.");
+      throw new AppError("NOT_FOUND", notFoundMessage);
     }
   }
 
@@ -272,9 +247,9 @@ export function createEntryService(
         return entries;
       }
 
-      const needle = normalizeSearchText(trimmedSearch);
+      const needle = normalizePtBrText(trimmedSearch);
       return entries.filter((entry) =>
-        normalizeSearchText(entry.description).includes(needle),
+        normalizePtBrText(entry.description).includes(needle),
       );
     },
 
@@ -287,8 +262,20 @@ export function createEntryService(
 
       return db.transaction(async (tx) => {
         await assertBankAccountForUser(tx, user.id, validated.bankAccountId, true);
-        await assertPersonForUser(tx, user.id, validated.personId);
-        await assertCategoryForUser(tx, user.id, validated.categoryId);
+        await assertOptionalLinkedEntityForUser(
+          tx,
+          user.id,
+          validated.personId,
+          "people",
+          "Pessoa não encontrada.",
+        );
+        await assertOptionalLinkedEntityForUser(
+          tx,
+          user.id,
+          validated.categoryId,
+          "categories",
+          "Categoria não encontrada.",
+        );
 
         await tx.execute(
           `INSERT INTO entries (
@@ -340,8 +327,20 @@ export function createEntryService(
             validated.bankAccountId,
             movingAccount,
           );
-          await assertPersonForUser(tx, user.id, validated.personId);
-          await assertCategoryForUser(tx, user.id, validated.categoryId);
+          await assertOptionalLinkedEntityForUser(
+            tx,
+            user.id,
+            validated.personId,
+            "people",
+            "Pessoa não encontrada.",
+          );
+          await assertOptionalLinkedEntityForUser(
+            tx,
+            user.id,
+            validated.categoryId,
+            "categories",
+            "Categoria não encontrada.",
+          );
 
           await tx.execute(
             `UPDATE entries
@@ -400,8 +399,20 @@ export function createEntryService(
             ? input.categoryId
             : existing.categoryId;
 
-        await assertPersonForUser(tx, user.id, nextPersonId);
-        await assertCategoryForUser(tx, user.id, nextCategoryId);
+        await assertOptionalLinkedEntityForUser(
+          tx,
+          user.id,
+          nextPersonId,
+          "people",
+          "Pessoa não encontrada.",
+        );
+        await assertOptionalLinkedEntityForUser(
+          tx,
+          user.id,
+          nextCategoryId,
+          "categories",
+          "Categoria não encontrada.",
+        );
 
         await tx.execute(
           `UPDATE entries

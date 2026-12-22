@@ -113,9 +113,7 @@ export interface UpdateBankAccountInput {
   readonly initialBalanceCents: number;
 }
 
-export const ENTRY_SOURCES = ["manual", "ofx"] as const;
-
-export type EntrySource = (typeof ENTRY_SOURCES)[number];
+export type EntrySource = "manual" | "ofx";
 
 export type EntryClassificationFilter =
   | "all"

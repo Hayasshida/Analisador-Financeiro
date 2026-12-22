@@ -7,7 +7,6 @@ export {
 } from "./lib/financial-month";
 export {
   BANK_ACCOUNT_TYPES,
-  ENTRY_SOURCES,
   type App,
   type BankAccount,
   type BankAccountListStatus,

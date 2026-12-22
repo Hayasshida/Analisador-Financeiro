@@ -346,6 +346,30 @@ describe("Lançamentos UI", () => {
     expect(
       screen.getByLabelText(/categoria de padaria pendente/i),
     ).toHaveValue(alimentacao.id);
+
+    // Quick-classifying an entry while its edit form is open keeps the edit form in sync
+    const padariaCard = within(reloadedList)
+      .getByText("Padaria Pendente")
+      .closest("li")!;
+    await user.click(
+      within(padariaCard).getByRole("button", { name: /^editar$/i }),
+    );
+    await user.selectOptions(
+      screen.getByLabelText(/pessoa de padaria pendente/i),
+      joao.id,
+    );
+    expect(screen.getByLabelText(/^pessoa \(opcional\)$/i)).toHaveValue(
+      joao.id,
+    );
+    await user.click(
+      screen.getByRole("button", { name: /salvar alterações/i }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      /lançamento atualizado/i,
+    );
+    expect(
+      screen.getByLabelText(/pessoa de padaria pendente/i),
+    ).toHaveValue(joao.id);
   });
 
   it("isolates Lançamentos between two local Usuários in the UI", async () => {

@@ -12,6 +12,7 @@ import {
   type App,
   type BankAccount,
   type Category,
+  type ClassifyEntryInput,
   type Entry,
   type EntryClassificationFilter,
   type ListEntriesFilter,
@@ -19,30 +20,23 @@ import {
   type User,
 } from "../packages/finance-app";
 import {
-  formatCentsAsBrl,
   formatCentsForInput,
   parseOptionalNonNegativeBrlCents,
 } from "./brl";
 import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
+import {
+  EntryForm,
+  formatBankAccountLabel,
+  type EntryFormValues,
+} from "./EntryForm";
+import { EntryRowCard } from "./EntryRowCard";
 import { getErrorMessage } from "./error-message";
-
-type EntryDirection = "expense" | "income";
 
 const UNASSIGNED_FILTER_VALUE = "__unassigned__";
 
 interface EntriesPanelProps {
   readonly app: App;
   readonly user: User;
-}
-
-interface EntryFormValues {
-  readonly direction: EntryDirection;
-  readonly amountInput: string;
-  readonly occurredOn: string;
-  readonly description: string;
-  readonly bankAccountId: string;
-  readonly personId: string;
-  readonly categoryId: string;
 }
 
 interface EntryFilterState {
@@ -66,411 +60,25 @@ function createInitialFormValues(defaultBankAccountId: string): EntryFormValues 
   };
 }
 
+function decodeTriStateFilter(raw: string): string | null | undefined {
+  if (raw === "") {
+    return undefined;
+  }
+  if (raw === UNASSIGNED_FILTER_VALUE) {
+    return null;
+  }
+  return raw;
+}
+
 function buildListFilter(filters: EntryFilterState): ListEntriesFilter {
   return {
     referenceMonth: filters.referenceMonth || undefined,
     bankAccountId: filters.bankAccountId || undefined,
-    personId:
-      filters.personFilter === ""
-        ? undefined
-        : filters.personFilter === UNASSIGNED_FILTER_VALUE
-          ? null
-          : filters.personFilter,
-    categoryId:
-      filters.categoryFilter === ""
-        ? undefined
-        : filters.categoryFilter === UNASSIGNED_FILTER_VALUE
-          ? null
-          : filters.categoryFilter,
+    personId: decodeTriStateFilter(filters.personFilter),
+    categoryId: decodeTriStateFilter(filters.categoryFilter),
     classification: filters.classification,
     search: filters.search.trim() || undefined,
   };
-}
-
-interface EntryFormProps {
-  readonly entriesCount: number;
-  readonly editingEntry: Entry | null;
-  readonly values: EntryFormValues;
-  readonly selectableAccounts: readonly BankAccount[];
-  readonly hasActiveAccounts: boolean;
-  readonly people: readonly Person[];
-  readonly categories: readonly Category[];
-  readonly saving: boolean;
-  readonly errorMessage: string | null;
-  readonly successMessage: string | null;
-  readonly onChange: (patch: Partial<EntryFormValues>) => void;
-  readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  readonly onCancelEdit: () => void;
-}
-
-function EntryForm({
-  entriesCount,
-  editingEntry,
-  values,
-  selectableAccounts,
-  hasActiveAccounts,
-  people,
-  categories,
-  saving,
-  errorMessage,
-  successMessage,
-  onChange,
-  onSubmit,
-  onCancelEdit,
-}: EntryFormProps) {
-  const isEditing = editingEntry !== null;
-  const formDisabled = saving || (!isEditing && !hasActiveAccounts);
-
-  return (
-    <section className="panel" aria-labelledby="entries-heading">
-      <div className="panel-header">
-        <h1 id="entries-heading">Lançamentos</h1>
-        <span className="count-pill">{entriesCount}</span>
-      </div>
-      <p className="panel-description">
-        Registre <strong>Lançamentos</strong> manuais em BRL, filtre pelo seu{" "}
-        <strong>Mês Financeiro</strong> e classifique <strong>Pessoas</strong> e{" "}
-        <strong>Categorias</strong> rapidamente.
-      </p>
-
-      {!hasActiveAccounts && !isEditing && (
-        <p className="offline-notice entries-notice">
-          Cadastre ao menos uma <strong>Conta Bancária</strong> ativa antes de
-          registrar novos <strong>Lançamentos</strong> manuais.
-        </p>
-      )}
-
-      {editingEntry?.source === "ofx" && (
-        <p className="window-preview entries-notice">
-          Lançamento importado (OFX) — a chave original de importação será
-          preservada.
-        </p>
-      )}
-
-      <form className="settings-form" onSubmit={onSubmit} noValidate>
-        <div className="form-grid">
-          <div className="field">
-            <label htmlFor="entry-direction">Tipo</label>
-            <select
-              id="entry-direction"
-              name="direction"
-              value={values.direction}
-              onChange={(event) =>
-                onChange({ direction: event.target.value as EntryDirection })
-              }
-              disabled={formDisabled}
-            >
-              <option value="expense">Saída</option>
-              <option value="income">Entrada</option>
-            </select>
-          </div>
-
-          <div className="field">
-            <label htmlFor="entry-amount">Valor (R$)</label>
-            <input
-              id="entry-amount"
-              name="amount"
-              type="text"
-              inputMode="decimal"
-              placeholder="Ex.: 120,50"
-              value={values.amountInput}
-              onChange={(event) =>
-                onChange({ amountInput: event.target.value })
-              }
-              disabled={formDisabled}
-              required
-            />
-          </div>
-
-          <div className="field">
-            <label htmlFor="entry-date">Data</label>
-            <input
-              id="entry-date"
-              name="occurredOn"
-              type="date"
-              value={values.occurredOn}
-              onChange={(event) => onChange({ occurredOn: event.target.value })}
-              disabled={formDisabled}
-              required
-            />
-          </div>
-        </div>
-
-        <div className="form-grid">
-          <div className="field">
-            <label htmlFor="entry-description">Descrição</label>
-            <input
-              id="entry-description"
-              name="description"
-              type="text"
-              placeholder="Ex.: Supermercado, Salário, Farmácia"
-              value={values.description}
-              onChange={(event) =>
-                onChange({ description: event.target.value })
-              }
-              disabled={formDisabled}
-              required
-            />
-          </div>
-
-          <div className="field">
-            <label htmlFor="entry-bank-account">Conta Bancária</label>
-            <select
-              id="entry-bank-account"
-              name="bankAccountId"
-              value={values.bankAccountId}
-              onChange={(event) =>
-                onChange({ bankAccountId: event.target.value })
-              }
-              disabled={formDisabled}
-              required
-            >
-              {selectableAccounts.length === 0 ? (
-                <option value="">Nenhuma Conta Bancária ativa</option>
-              ) : (
-                selectableAccounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.archivedAt
-                      ? `${account.name} (Arquivada)`
-                      : account.name}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-        </div>
-
-        <div className="form-grid">
-          <div className="field">
-            <label htmlFor="entry-person">Pessoa (opcional)</label>
-            <select
-              id="entry-person"
-              name="personId"
-              value={values.personId}
-              onChange={(event) => onChange({ personId: event.target.value })}
-              disabled={formDisabled}
-            >
-              <option value="">Não atribuído</option>
-              {people.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="field">
-            <label htmlFor="entry-category">Categoria (opcional)</label>
-            <select
-              id="entry-category"
-              name="categoryId"
-              value={values.categoryId}
-              onChange={(event) => onChange({ categoryId: event.target.value })}
-              disabled={formDisabled}
-            >
-              <option value="">Sem categoria</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {errorMessage && (
-          <p className="error-banner" role="alert">
-            {errorMessage}
-          </p>
-        )}
-
-        {successMessage && (
-          <p className="success-banner" role="status">
-            {successMessage}
-          </p>
-        )}
-
-        <div className="form-actions">
-          <button
-            type="submit"
-            className="primary-button"
-            disabled={formDisabled}
-          >
-            {saving
-              ? "Salvando..."
-              : isEditing
-                ? "Salvar alterações"
-                : "Registrar Lançamento"}
-          </button>
-          {isEditing && (
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={onCancelEdit}
-              disabled={saving}
-            >
-              Cancelar edição
-            </button>
-          )}
-        </div>
-      </form>
-    </section>
-  );
-}
-
-interface EntryRowCardProps {
-  readonly entry: Entry;
-  readonly bankAccountName: string;
-  readonly people: readonly Person[];
-  readonly categories: readonly Category[];
-  readonly busy: boolean;
-  readonly isConfirmingDelete: boolean;
-  readonly onQuickClassify: (
-    entry: Entry,
-    patch: { readonly personId?: string | null; readonly categoryId?: string | null },
-  ) => void;
-  readonly onEdit: (entry: Entry) => void;
-  readonly onRequestDelete: (id: string) => void;
-  readonly onConfirmDelete: (entry: Entry) => void;
-  readonly onCancelDelete: () => void;
-}
-
-function EntryRowCard({
-  entry,
-  bankAccountName,
-  people,
-  categories,
-  busy,
-  isConfirmingDelete,
-  onQuickClassify,
-  onEdit,
-  onRequestDelete,
-  onConfirmDelete,
-  onCancelDelete,
-}: EntryRowCardProps) {
-  const isPending = entry.personId === null || entry.categoryId === null;
-
-  return (
-    <li className="entry-card">
-      <div className="entry-card-top">
-        <div className="entry-main">
-          <div className="entry-title-row">
-            <strong className="entry-description">{entry.description}</strong>
-            <span className="type-badge">
-              {entry.source === "ofx" ? "OFX" : "Manual"}
-            </span>
-            {isPending && (
-              <span className="pending-badge">Pendente</span>
-            )}
-          </div>
-          <span className="entry-meta">
-            {formatIsoDatePtBr(entry.occurredOn)} · {bankAccountName}
-          </span>
-        </div>
-
-        <strong
-          className={
-            entry.amountCents < 0
-              ? "entry-amount entry-amount--expense"
-              : "entry-amount entry-amount--income"
-          }
-        >
-          {formatCentsAsBrl(entry.amountCents)}
-        </strong>
-      </div>
-
-      <div className="entry-card-controls">
-        <div className="entry-inline-classify">
-          <select
-            className="inline-select"
-            aria-label={`Pessoa de ${entry.description}`}
-            value={entry.personId ?? ""}
-            onChange={(event) =>
-              onQuickClassify(entry, {
-                personId: event.target.value || null,
-              })
-            }
-            disabled={busy}
-          >
-            <option value="">Não atribuído</option>
-            {people.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="inline-select"
-            aria-label={`Categoria de ${entry.description}`}
-            value={entry.categoryId ?? ""}
-            onChange={(event) =>
-              onQuickClassify(entry, {
-                categoryId: event.target.value || null,
-              })
-            }
-            disabled={busy}
-          >
-            <option value="">Sem categoria</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="entity-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => onEdit(entry)}
-            disabled={busy}
-          >
-            Editar
-          </button>
-          <button
-            type="button"
-            className="danger-button"
-            onClick={() => onRequestDelete(entry.id)}
-            disabled={busy}
-          >
-            Excluir
-          </button>
-        </div>
-      </div>
-
-      {isConfirmingDelete && (
-        <div className="confirm-delete-bar">
-          <span>
-            Excluir definitivamente <strong>{entry.description}</strong>? O
-            saldo da Conta Bancária será recalculado imediatamente.
-            {entry.source === "ofx"
-              ? " Lançamentos importados excluídos poderão retornar em futuras importações OFX."
-              : ""}
-          </span>
-          <div className="entity-actions">
-            <button
-              type="button"
-              className="danger-button"
-              onClick={() => onConfirmDelete(entry)}
-              disabled={busy}
-            >
-              Confirmar exclusão
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={onCancelDelete}
-              disabled={busy}
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
-      )}
-    </li>
-  );
 }
 
 export function EntriesPanel({ app, user }: EntriesPanelProps) {
@@ -480,6 +88,7 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
   const [formValues, setFormValues] = useState<EntryFormValues>(() =>
@@ -514,10 +123,7 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
   const accountNameById = useMemo(
     () =>
       new Map(
-        accounts.map((account) => [
-          account.id,
-          account.archivedAt ? `${account.name} (Arquivada)` : account.name,
-        ]),
+        accounts.map((account) => [account.id, formatBankAccountLabel(account)]),
       ),
     [accounts],
   );
@@ -551,23 +157,6 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
       return null;
     }
   }, [filters.referenceMonth, user.financialMonthStartDay]);
-
-  const periodSummary = useMemo(() => {
-    let incomeCents = 0;
-    let expenseCents = 0;
-    for (const entry of entries) {
-      if (entry.amountCents > 0) {
-        incomeCents += entry.amountCents;
-      } else {
-        expenseCents += entry.amountCents;
-      }
-    }
-    return {
-      incomeCents,
-      expenseCents,
-      netCents: incomeCents + expenseCents,
-    };
-  }, [entries]);
 
   const resetForm = useCallback((accountId: string) => {
     setEditingEntry(null);
@@ -616,19 +205,14 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
     };
   }, [app]);
 
-  const fetchFilteredEntries = useCallback(
-    async (currentFilters: EntryFilterState): Promise<Entry[]> => {
-      return app.entries.list(buildListFilter(currentFilters));
-    },
-    [app],
-  );
-
-  // Load filtered Lançamentos whenever filters change
+  // Single cancellation-safe source of truth for filtered Lançamentos
   useEffect(() => {
     let active = true;
     setLoadError(null);
+    void reloadTick;
 
-    fetchFilteredEntries(filters)
+    app.entries
+      .list(buildListFilter(filters))
       .then((loaded) => {
         if (active) {
           setEntries(loaded);
@@ -645,7 +229,7 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
     return () => {
       active = false;
     };
-  }, [fetchFilteredEntries, filters]);
+  }, [app, filters, reloadTick]);
 
   function handleFormChange(patch: Partial<EntryFormValues>) {
     setFormValues((current) => ({ ...current, ...patch }));
@@ -656,12 +240,12 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
   }
 
   function handleShiftMonth(delta: number) {
-    if (!filters.referenceMonth) {
+    if (!activeWindow) {
       return;
     }
     setFilters((current) => ({
       ...current,
-      referenceMonth: shiftReferenceMonth(current.referenceMonth, delta),
+      referenceMonth: shiftReferenceMonth(activeWindow.referenceMonth, delta),
     }));
   }
 
@@ -698,6 +282,24 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
     setSuccessMessage(null);
   }
 
+  async function runEntryMutation(
+    action: () => Promise<void>,
+    message: string,
+  ) {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setBusy(true);
+    try {
+      await action();
+      setReloadTick((current) => current + 1);
+      setSuccessMessage(message);
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
@@ -728,76 +330,52 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
     };
 
     const isEditing = editingEntry !== null;
-    setBusy(true);
-    try {
-      const saved = isEditing
-        ? await app.entries.update(editingEntry.id, payload)
-        : await app.entries.create(payload);
+    await runEntryMutation(
+      async () => {
+        const saved = isEditing
+          ? await app.entries.update(editingEntry.id, payload)
+          : await app.entries.create(payload);
 
-      const savedMonth = getReferenceMonthForDate(
-        saved.occurredOn,
-        user.financialMonthStartDay,
-      );
-      if (savedMonth !== filters.referenceMonth) {
-        setFilters((current) => ({ ...current, referenceMonth: savedMonth }));
-      } else {
-        const refreshed = await fetchFilteredEntries(filters);
-        setEntries(refreshed);
-      }
-
-      resetForm(defaultBankAccountId);
-      setSuccessMessage(
-        isEditing
-          ? "Lançamento atualizado com sucesso."
-          : "Lançamento registrado com sucesso.",
-      );
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
+        const savedMonth = getReferenceMonthForDate(
+          saved.occurredOn,
+          user.financialMonthStartDay,
+        );
+        if (
+          filters.referenceMonth !== "" &&
+          savedMonth !== filters.referenceMonth
+        ) {
+          setFilters((current) => ({ ...current, referenceMonth: savedMonth }));
+        }
+        resetForm(defaultBankAccountId);
+      },
+      isEditing
+        ? "Lançamento atualizado com sucesso."
+        : "Lançamento registrado com sucesso.",
+    );
   }
 
-  async function handleQuickClassify(
-    entry: Entry,
-    patch: {
-      readonly personId?: string | null;
-      readonly categoryId?: string | null;
-    },
-  ) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setBusy(true);
-    try {
-      await app.entries.classify(entry.id, patch);
-      const refreshed = await fetchFilteredEntries(filters);
-      setEntries(refreshed);
-      setSuccessMessage("Classificação atualizada com sucesso.");
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
+  async function handleQuickClassify(entry: Entry, patch: ClassifyEntryInput) {
+    await runEntryMutation(async () => {
+      const updated = await app.entries.classify(entry.id, patch);
+      if (editingEntry?.id === entry.id) {
+        setEditingEntry(updated);
+        setFormValues((current) => ({
+          ...current,
+          personId: updated.personId ?? "",
+          categoryId: updated.categoryId ?? "",
+        }));
+      }
+    }, "Classificação atualizada com sucesso.");
   }
 
   async function handleConfirmDelete(entry: Entry) {
     setConfirmingDeleteId(null);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setBusy(true);
-    try {
+    await runEntryMutation(async () => {
       await app.entries.delete(entry.id);
-      const refreshed = await fetchFilteredEntries(filters);
-      setEntries(refreshed);
       if (editingEntry?.id === entry.id) {
         resetForm(defaultBankAccountId);
       }
-      setSuccessMessage("Lançamento excluído definitivamente.");
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
+    }, "Lançamento excluído definitivamente.");
   }
 
   return (
@@ -825,12 +403,16 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
             <span className="count-pill">{entries.length}</span>
           </div>
 
-          <div className="month-nav" role="group" aria-label="Navegar Mês Financeiro">
+          <div
+            className="month-nav"
+            role="group"
+            aria-label="Navegar Mês Financeiro"
+          >
             <button
               type="button"
               className="secondary-button"
               onClick={() => handleShiftMonth(-1)}
-              disabled={busy}
+              disabled={busy || !activeWindow}
             >
               Mês anterior
             </button>
@@ -852,7 +434,7 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
               type="button"
               className="secondary-button"
               onClick={() => handleShiftMonth(1)}
-              disabled={busy}
+              disabled={busy || !activeWindow}
             >
               Próximo mês
             </button>
@@ -884,12 +466,10 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
                   handleFilterChange({ bankAccountId: event.target.value })
                 }
               >
-                <option value="">Todas as contas</option>
+                <option value="">Todas as Contas Bancárias</option>
                 {accounts.map((account) => (
                   <option key={account.id} value={account.id}>
-                    {account.archivedAt
-                      ? `${account.name} (Arquivada)`
-                      : account.name}
+                    {formatBankAccountLabel(account)}
                   </option>
                 ))}
               </select>
@@ -926,7 +506,7 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
                 }
               >
                 <option value="">Todas as Categorias</option>
-                <option value={UNASSIGNED_FILTER_VALUE}>Sem categoria</option>
+                <option value={UNASSIGNED_FILTER_VALUE}>Sem Categoria</option>
                 {categories.map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.name}
@@ -938,7 +518,9 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
 
           <div className="form-grid entries-filters-row">
             <div className="field">
-              <label htmlFor="entries-filter-classification">Classificação</label>
+              <label htmlFor="entries-filter-classification">
+                Classificação
+              </label>
               <select
                 id="entries-filter-classification"
                 value={filters.classification}
@@ -982,33 +564,6 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
             </div>
           </div>
         </div>
-
-        <dl className="entries-summary">
-          <div>
-            <dt>Entradas</dt>
-            <dd className="entry-amount--income">
-              {formatCentsAsBrl(periodSummary.incomeCents)}
-            </dd>
-          </div>
-          <div>
-            <dt>Saídas</dt>
-            <dd className="entry-amount--expense">
-              {formatCentsAsBrl(periodSummary.expenseCents)}
-            </dd>
-          </div>
-          <div>
-            <dt>Resultado</dt>
-            <dd
-              className={
-                periodSummary.netCents < 0
-                  ? "entry-amount--expense"
-                  : "entry-amount--income"
-              }
-            >
-              {formatCentsAsBrl(periodSummary.netCents)}
-            </dd>
-          </div>
-        </dl>
 
         <div className="entity-list-section">
           {!hasLoaded ? (

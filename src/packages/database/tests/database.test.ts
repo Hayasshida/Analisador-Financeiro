@@ -259,94 +259,17 @@ describe("In-memory SQLite executor and initial migrations", () => {
       ["cat-1", "user-1", "Alimentação", "2026-01-01T00:00:00.000Z"],
     );
 
-    // Multiple manual entries with NULL import_key are allowed on the same bank account
-    await db.execute(
-      `INSERT INTO entries (
-        id, user_id, bank_account_id, person_id, category_id,
-        amount_cents, occurred_on, description, source, import_key,
-        created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [
-        "entry-1",
-        "user-1",
-        "acc-1",
-        "person-1",
-        "cat-1",
-        -5000,
-        "2026-03-10",
-        "Almoço",
-        "manual",
-        null,
-        "2026-03-10T12:00:00.000Z",
-        "2026-03-10T12:00:00.000Z",
-      ],
-    );
-    await db.execute(
-      `INSERT INTO entries (
-        id, user_id, bank_account_id, person_id, category_id,
-        amount_cents, occurred_on, description, source, import_key,
-        created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [
-        "entry-2",
-        "user-1",
-        "acc-1",
-        null,
-        null,
-        15000,
-        "2026-03-11",
-        "Reembolso",
-        "manual",
-        null,
-        "2026-03-11T12:00:00.000Z",
-        "2026-03-11T12:00:00.000Z",
-      ],
-    );
-
-    // Non-null import_key is unique per bank_account_id, but allowed on a different bank_account_id
-    await db.execute(
-      `INSERT INTO entries (
-        id, user_id, bank_account_id, person_id, category_id,
-        amount_cents, occurred_on, description, source, import_key,
-        created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [
-        "entry-ofx-1",
-        "user-1",
-        "acc-1",
-        null,
-        null,
-        -2500,
-        "2026-03-12",
-        "Mercado",
-        "ofx",
-        "fitid:1001",
-        "2026-03-12T12:00:00.000Z",
-        "2026-03-12T12:00:00.000Z",
-      ],
-    );
-    await db.execute(
-      `INSERT INTO entries (
-        id, user_id, bank_account_id, person_id, category_id,
-        amount_cents, occurred_on, description, source, import_key,
-        created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [
-        "entry-ofx-2",
-        "user-1",
-        "acc-2",
-        null,
-        null,
-        -2500,
-        "2026-03-12",
-        "Mercado",
-        "ofx",
-        "fitid:1001",
-        "2026-03-12T12:00:00.000Z",
-        "2026-03-12T12:00:00.000Z",
-      ],
-    );
-    await expect(
+    const insertEntry = (params: {
+      id: string;
+      bankAccountId: string;
+      personId?: string | null;
+      categoryId?: string | null;
+      amountCents: number;
+      occurredOn: string;
+      description: string;
+      source: string;
+      importKey?: string | null;
+    }) =>
       db.execute(
         `INSERT INTO entries (
           id, user_id, bank_account_id, person_id, category_id,
@@ -354,45 +277,82 @@ describe("In-memory SQLite executor and initial migrations", () => {
           created_at, updated_at
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [
-          "entry-ofx-dup",
+          params.id,
           "user-1",
-          "acc-1",
-          null,
-          null,
-          -2500,
-          "2026-03-12",
-          "Duplicado",
-          "ofx",
-          "fitid:1001",
-          "2026-03-12T12:00:00.000Z",
-          "2026-03-12T12:00:00.000Z",
+          params.bankAccountId,
+          params.personId ?? null,
+          params.categoryId ?? null,
+          params.amountCents,
+          params.occurredOn,
+          params.description,
+          params.source,
+          params.importKey ?? null,
+          "2026-03-10T12:00:00.000Z",
+          "2026-03-10T12:00:00.000Z",
         ],
-      ),
+      );
+
+    // Multiple manual entries with NULL import_key are allowed on the same bank account
+    await insertEntry({
+      id: "entry-1",
+      bankAccountId: "acc-1",
+      personId: "person-1",
+      categoryId: "cat-1",
+      amountCents: -5000,
+      occurredOn: "2026-03-10",
+      description: "Almoço",
+      source: "manual",
+    });
+    await insertEntry({
+      id: "entry-2",
+      bankAccountId: "acc-1",
+      amountCents: 15000,
+      occurredOn: "2026-03-11",
+      description: "Reembolso",
+      source: "manual",
+    });
+
+    // Non-null import_key is unique per bank_account_id, but allowed on a different bank_account_id
+    await insertEntry({
+      id: "entry-ofx-1",
+      bankAccountId: "acc-1",
+      amountCents: -2500,
+      occurredOn: "2026-03-12",
+      description: "Mercado",
+      source: "ofx",
+      importKey: "fitid:1001",
+    });
+    await insertEntry({
+      id: "entry-ofx-2",
+      bankAccountId: "acc-2",
+      amountCents: -2500,
+      occurredOn: "2026-03-12",
+      description: "Mercado",
+      source: "ofx",
+      importKey: "fitid:1001",
+    });
+    await expect(
+      insertEntry({
+        id: "entry-ofx-dup",
+        bankAccountId: "acc-1",
+        amountCents: -2500,
+        occurredOn: "2026-03-12",
+        description: "Duplicado",
+        source: "ofx",
+        importKey: "fitid:1001",
+      }),
     ).rejects.toThrow();
 
     // Invalid source rejected
     await expect(
-      db.execute(
-        `INSERT INTO entries (
-          id, user_id, bank_account_id, person_id, category_id,
-          amount_cents, occurred_on, description, source, import_key,
-          created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [
-          "entry-bad-source",
-          "user-1",
-          "acc-1",
-          null,
-          null,
-          100,
-          "2026-03-12",
-          "CSV",
-          "csv",
-          null,
-          "2026-03-12T12:00:00.000Z",
-          "2026-03-12T12:00:00.000Z",
-        ],
-      ),
+      insertEntry({
+        id: "entry-bad-source",
+        bankAccountId: "acc-1",
+        amountCents: 100,
+        occurredOn: "2026-03-12",
+        description: "CSV",
+        source: "csv",
+      }),
     ).rejects.toThrow();
 
     // Deleting a bank_account with entries is blocked by ON DELETE RESTRICT
