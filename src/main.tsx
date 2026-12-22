@@ -1,9 +1,12 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createApp, type App } from "./packages/finance-app";
 import { createTauriSqlExecutor } from "./packages/database/tauri";
+import { createTauriFilePicker } from "./packages/file-picker/tauri";
+import { createApp, type App } from "./packages/finance-app";
 import { AppRoot } from "./ui/AppRoot";
 import "./ui/styles.css";
+
+const tauriFilePicker = createTauriFilePicker();
 
 let appPromise: Promise<App> | null = null;
 
@@ -71,7 +74,7 @@ function BootstrapApp() {
     );
   }
 
-  return <AppRoot app={app} />;
+  return <AppRoot app={app} filePicker={tauriFilePicker} />;
 }
 
 const rootElement = document.getElementById("root");

@@ -91,6 +91,24 @@ module.exports = {
       from: { path: `^${R}/database/` },
       to: { path: `^(${R}/finance-app/|src/ui/)` },
     },
+    {
+      name: "no-direct-tauri-file-picker",
+      comment:
+        "All native file dialog and filesystem access must pass through the file-picker package's FilePicker seam so UI tests can inject fixture bytes.",
+      severity: "error",
+      from: { pathNot: `^${R}/file-picker/` },
+      to: {
+        path: "^node_modules/@tauri-apps/plugin-(dialog|fs)",
+      },
+    },
+    {
+      name: "file-picker-independent-of-app",
+      comment:
+        "The file-picker package is a low-level I/O seam and may not depend on finance-app, database, or UI modules.",
+      severity: "error",
+      from: { path: `^${R}/file-picker/` },
+      to: { path: `^(${R}/(finance-app|database)/|src/ui/)` },
+    },
   ],
   options: {
     doNotFollow: { path: "node_modules" },

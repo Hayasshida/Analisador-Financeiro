@@ -779,3 +779,36 @@ body {
   border-color: #0f766e;
   box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16);
 }
+
+.ofx-meta-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.panel h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  color: #1e293b;
+}
+
+.duplicate-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.entry-card--duplicate {
+  opacity: 0.78;
+  background: #f1f5f9;
+}
+
+.ofx-preview-actions {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}

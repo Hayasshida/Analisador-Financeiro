@@ -168,6 +168,46 @@ export interface ListEntriesFilter {
   readonly classification?: EntryClassificationFilter;
 }
 
+export type OfxVersion = "1.x" | "2.x";
+
+export type OfxDuplicateReason = "already_imported" | "duplicate_in_file";
+
+export interface PreviewOfxImportInput {
+  readonly bankAccountId: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface OfxPreviewItem {
+  readonly importKey: string;
+  readonly fitId: string | null;
+  readonly occurredOn: string;
+  readonly amountCents: number;
+  readonly description: string;
+  readonly status: "new" | "duplicate";
+  readonly duplicateReason: OfxDuplicateReason | null;
+}
+
+export interface OfxImportPreview {
+  readonly bankAccountId: string;
+  readonly ofxVersion: OfxVersion;
+  readonly detectedEncoding: string;
+  readonly totalTransactions: number;
+  readonly newItems: readonly OfxPreviewItem[];
+  readonly duplicateItems: readonly OfxPreviewItem[];
+}
+
+export interface ConfirmOfxImportInput {
+  readonly bankAccountId: string;
+  readonly bytes: Uint8Array;
+  readonly classifications?: Readonly<Record<string, ClassifyEntryInput>>;
+}
+
+export interface OfxImportResult {
+  readonly bankAccountId: string;
+  readonly importedEntries: readonly Entry[];
+  readonly skippedDuplicatesCount: number;
+}
+
 export interface App {
   readonly auth: {
     register(input: RegisterUserInput): Promise<User>;
@@ -208,5 +248,9 @@ export interface App {
     update(id: string, input: UpdateEntryInput): Promise<Entry>;
     classify(id: string, input: ClassifyEntryInput): Promise<Entry>;
     delete(id: string): Promise<void>;
+  };
+  readonly ofxImport: {
+    preview(input: PreviewOfxImportInput): Promise<OfxImportPreview>;
+    confirm(input: ConfirmOfxImportInput): Promise<OfxImportResult>;
   };
 }
