@@ -3,6 +3,14 @@ import {
   type SqlExecutor,
   type SqlParam,
 } from "../../database";
+import {
+  assertBankAccountForUser,
+  assertOptionalLinkedEntityForUser,
+  ENTRY_SELECT_COLUMNS,
+  type EntryRow,
+  findEntryByIdForUser,
+  mapEntryRow,
+} from "./entry-helpers";
 import { AppError } from "./errors";
 import {
   assertValidIsoDate,
@@ -14,58 +22,13 @@ import type {
   ClassifyEntryInput,
   CreateEntryInput,
   Entry,
-  EntrySource,
   ListEntriesFilter,
   UpdateEntryInput,
   User,
 } from "./types";
 
-interface EntryRow {
-  id: string;
-  user_id: string;
-  bank_account_id: string;
-  person_id: string | null;
-  category_id: string | null;
-  amount_cents: number;
-  occurred_on: string;
-  description: string;
-  source: EntrySource;
-  import_key: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-const ENTRY_SELECT_COLUMNS = `
-  id,
-  user_id,
-  bank_account_id,
-  person_id,
-  category_id,
-  amount_cents,
-  occurred_on,
-  description,
-  source,
-  import_key,
-  created_at,
-  updated_at
-`;
-
-function mapEntryRow(row: EntryRow): Entry {
-  return {
-    id: row.id,
-    userId: row.user_id,
-    bankAccountId: row.bank_account_id,
-    personId: row.person_id,
-    categoryId: row.category_id,
-    amountCents: row.amount_cents,
-    occurredOn: row.occurred_on,
-    description: row.description,
-    source: row.source,
-    importKey: row.import_key,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
+const ARCHIVED_ENTRY_ACCOUNT_MESSAGE =
+  "Não é possível registrar Lançamentos em uma Conta Bancária arquivada.";
 
 function entryNotFoundError(): AppError {
   return new AppError("NOT_FOUND", "Lançamento não encontrado.");
@@ -115,67 +78,6 @@ export function createEntryService(
   db: SqlExecutor,
   requireCurrentUser: () => User,
 ): App["entries"] {
-  async function findByIdForUser(
-    executor: SqlExecutor,
-    userId: string,
-    id: string,
-  ): Promise<Entry | null> {
-    const rows = await executor.select<EntryRow>(
-      `SELECT ${ENTRY_SELECT_COLUMNS}
-       FROM entries
-       WHERE id = $1 AND user_id = $2`,
-      [id, userId],
-    );
-    const row = rows[0];
-    return row ? mapEntryRow(row) : null;
-  }
-
-  async function assertBankAccountForUser(
-    executor: SqlExecutor,
-    userId: string,
-    bankAccountId: string,
-    requireActive: boolean,
-  ): Promise<void> {
-    const rows = await executor.select<{
-      id: string;
-      archived_at: string | null;
-    }>(
-      `SELECT id, archived_at
-       FROM bank_accounts
-       WHERE id = $1 AND user_id = $2`,
-      [bankAccountId, userId],
-    );
-    const account = rows[0];
-    if (!account) {
-      throw new AppError("NOT_FOUND", "Conta Bancária não encontrada.");
-    }
-    if (requireActive && account.archived_at !== null) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        "Não é possível registrar Lançamentos em uma Conta Bancária arquivada.",
-      );
-    }
-  }
-
-  async function assertOptionalLinkedEntityForUser(
-    executor: SqlExecutor,
-    userId: string,
-    entityId: string | null,
-    table: "people" | "categories",
-    notFoundMessage: string,
-  ): Promise<void> {
-    if (entityId === null) {
-      return;
-    }
-    const rows = await executor.select<{ id: string }>(
-      `SELECT id FROM ${table} WHERE id = $1 AND user_id = $2`,
-      [entityId, userId],
-    );
-    if (rows.length === 0) {
-      throw new AppError("NOT_FOUND", notFoundMessage);
-    }
-  }
-
   return {
     async list(filter?: ListEntriesFilter): Promise<Entry[]> {
       const user = requireCurrentUser();
@@ -261,7 +163,10 @@ export function createEntryService(
       const now = new Date().toISOString();
 
       return db.transaction(async (tx) => {
-        await assertBankAccountForUser(tx, user.id, validated.bankAccountId, true);
+        await assertBankAccountForUser(tx, user.id, validated.bankAccountId, {
+          requireActive: true,
+          archivedMessage: ARCHIVED_ENTRY_ACCOUNT_MESSAGE,
+        });
         await assertOptionalLinkedEntityForUser(
           tx,
           user.id,
@@ -299,7 +204,7 @@ export function createEntryService(
           ],
         );
 
-        const created = await findByIdForUser(tx, user.id, id);
+        const created = await findEntryByIdForUser(tx, user.id, id);
         if (!created) {
           throw new Error("Failed to read created entry.");
         }
@@ -314,19 +219,17 @@ export function createEntryService(
 
       try {
         return await db.transaction(async (tx) => {
-          const existing = await findByIdForUser(tx, user.id, id);
+          const existing = await findEntryByIdForUser(tx, user.id, id);
           if (!existing) {
             throw entryNotFoundError();
           }
 
           const movingAccount =
             validated.bankAccountId !== existing.bankAccountId;
-          await assertBankAccountForUser(
-            tx,
-            user.id,
-            validated.bankAccountId,
-            movingAccount,
-          );
+          await assertBankAccountForUser(tx, user.id, validated.bankAccountId, {
+            requireActive: movingAccount,
+            archivedMessage: ARCHIVED_ENTRY_ACCOUNT_MESSAGE,
+          });
           await assertOptionalLinkedEntityForUser(
             tx,
             user.id,
@@ -365,7 +268,7 @@ export function createEntryService(
             ],
           );
 
-          const updated = await findByIdForUser(tx, user.id, id);
+          const updated = await findEntryByIdForUser(tx, user.id, id);
           if (!updated) {
             throw entryNotFoundError();
           }
@@ -387,7 +290,7 @@ export function createEntryService(
       const now = new Date().toISOString();
 
       return db.transaction(async (tx) => {
-        const existing = await findByIdForUser(tx, user.id, id);
+        const existing = await findEntryByIdForUser(tx, user.id, id);
         if (!existing) {
           throw entryNotFoundError();
         }
@@ -423,7 +326,7 @@ export function createEntryService(
           [nextPersonId, nextCategoryId, now, id, user.id],
         );
 
-        const updated = await findByIdForUser(tx, user.id, id);
+        const updated = await findEntryByIdForUser(tx, user.id, id);
         if (!updated) {
           throw entryNotFoundError();
         }

@@ -5,7 +5,46 @@ import type {
   Person,
 } from "../packages/finance-app";
 import { formatCentsAsBrl } from "./brl";
+import { ClassificationSelects } from "./ClassificationSelects";
 import { formatIsoDatePtBr } from "./dates";
+
+interface OfxPreviewItemHeaderProps {
+  readonly description: string;
+  readonly badgeLabel: string;
+  readonly badgeClassName: string;
+  readonly metaText: string;
+  readonly amountCents: number;
+}
+
+function OfxPreviewItemHeader({
+  description,
+  badgeLabel,
+  badgeClassName,
+  metaText,
+  amountCents,
+}: OfxPreviewItemHeaderProps) {
+  return (
+    <div className="entry-card-top">
+      <div className="entry-main">
+        <div className="entry-title-row">
+          <strong className="entry-description">{description}</strong>
+          <span className={badgeClassName}>{badgeLabel}</span>
+        </div>
+        <span className="entry-meta">{metaText}</span>
+      </div>
+
+      <strong
+        className={
+          amountCents < 0
+            ? "entry-amount entry-amount--expense"
+            : "entry-amount entry-amount--income"
+        }
+      >
+        {formatCentsAsBrl(amountCents)}
+      </strong>
+    </div>
+  );
+}
 
 interface OfxPreviewSectionProps {
   readonly fileName: string;
@@ -15,6 +54,7 @@ interface OfxPreviewSectionProps {
   readonly categories: readonly Category[];
   readonly classifications: Readonly<Record<string, ClassifyEntryInput>>;
   readonly busy: boolean;
+  readonly confirming: boolean;
   readonly onClassifyItem: (
     importKey: string,
     patch: ClassifyEntryInput,
@@ -31,6 +71,7 @@ export function OfxPreviewSection({
   categories,
   classifications,
   busy,
+  confirming,
   onClassifyItem,
   onConfirm,
   onCancel,
@@ -40,7 +81,7 @@ export function OfxPreviewSection({
       <div className="panel-header panel-header--spread">
         <div className="panel-header-title">
           <h2 id="ofx-preview-heading">Pré-visualização da Importação OFX</h2>
-          <span className="count-pill">{preview.totalTransactions}</span>
+          <span className="count-pill">{preview.totalItems}</span>
         </div>
         <div className="ofx-meta-pills">
           <span className="type-badge">OFX {preview.ofxVersion}</span>
@@ -80,77 +121,30 @@ export function OfxPreviewSection({
           >
             {preview.newItems.map((item) => {
               const currentClassification = classifications[item.importKey];
-              const personId = currentClassification?.personId ?? "";
-              const categoryId = currentClassification?.categoryId ?? "";
-
               return (
                 <li key={item.importKey} className="entry-card">
-                  <div className="entry-card-top">
-                    <div className="entry-main">
-                      <div className="entry-title-row">
-                        <strong className="entry-description">
-                          {item.description}
-                        </strong>
-                        <span className="type-badge">
-                          {item.fitId ? `FITID: ${item.fitId}` : "Sem FITID"}
-                        </span>
-                      </div>
-                      <span className="entry-meta">
-                        {formatIsoDatePtBr(item.occurredOn)}
-                      </span>
-                    </div>
-
-                    <strong
-                      className={
-                        item.amountCents < 0
-                          ? "entry-amount entry-amount--expense"
-                          : "entry-amount entry-amount--income"
-                      }
-                    >
-                      {formatCentsAsBrl(item.amountCents)}
-                    </strong>
-                  </div>
+                  <OfxPreviewItemHeader
+                    description={item.description}
+                    badgeLabel={
+                      item.fitId ? `FITID: ${item.fitId}` : "Sem FITID"
+                    }
+                    badgeClassName="type-badge"
+                    metaText={formatIsoDatePtBr(item.occurredOn)}
+                    amountCents={item.amountCents}
+                  />
 
                   <div className="entry-card-controls">
-                    <div className="entry-inline-classify">
-                      <select
-                        className="inline-select"
-                        aria-label={`Pessoa de ${item.description}`}
-                        value={personId}
-                        onChange={(event) =>
-                          onClassifyItem(item.importKey, {
-                            personId: event.target.value || null,
-                          })
-                        }
-                        disabled={busy}
-                      >
-                        <option value="">Não atribuído</option>
-                        {people.map((person) => (
-                          <option key={person.id} value={person.id}>
-                            {person.name}
-                          </option>
-                        ))}
-                      </select>
-
-                      <select
-                        className="inline-select"
-                        aria-label={`Categoria de ${item.description}`}
-                        value={categoryId}
-                        onChange={(event) =>
-                          onClassifyItem(item.importKey, {
-                            categoryId: event.target.value || null,
-                          })
-                        }
-                        disabled={busy}
-                      >
-                        <option value="">Sem Categoria</option>
-                        {categories.map((category) => (
-                          <option key={category.id} value={category.id}>
-                            {category.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <ClassificationSelects
+                      description={item.description}
+                      personId={currentClassification?.personId ?? null}
+                      categoryId={currentClassification?.categoryId ?? null}
+                      people={people}
+                      categories={categories}
+                      disabled={busy}
+                      onChange={(patch) =>
+                        onClassifyItem(item.importKey, patch)
+                      }
+                    />
                   </div>
                 </li>
               );
@@ -174,34 +168,17 @@ export function OfxPreviewSection({
                 key={`${item.importKey}-${index}`}
                 className="entry-card entry-card--duplicate"
               >
-                <div className="entry-card-top">
-                  <div className="entry-main">
-                    <div className="entry-title-row">
-                      <strong className="entry-description">
-                        {item.description}
-                      </strong>
-                      <span className="duplicate-badge">
-                        Duplicado ignorado
-                      </span>
-                    </div>
-                    <span className="entry-meta">
-                      {formatIsoDatePtBr(item.occurredOn)} ·{" "}
-                      {item.duplicateReason === "duplicate_in_file"
-                        ? "Repetido neste arquivo"
-                        : "Já importado nesta Conta Bancária"}
-                    </span>
-                  </div>
-
-                  <strong
-                    className={
-                      item.amountCents < 0
-                        ? "entry-amount entry-amount--expense"
-                        : "entry-amount entry-amount--income"
-                    }
-                  >
-                    {formatCentsAsBrl(item.amountCents)}
-                  </strong>
-                </div>
+                <OfxPreviewItemHeader
+                  description={item.description}
+                  badgeLabel="Duplicado ignorado"
+                  badgeClassName="duplicate-badge"
+                  metaText={`${formatIsoDatePtBr(item.occurredOn)} · ${
+                    item.duplicateReason === "duplicate_in_file"
+                      ? "Repetido neste arquivo"
+                      : "Já importado nesta Conta Bancária"
+                  }`}
+                  amountCents={item.amountCents}
+                />
               </li>
             ))}
           </ul>
@@ -215,7 +192,7 @@ export function OfxPreviewSection({
           onClick={onConfirm}
           disabled={busy || preview.newItems.length === 0}
         >
-          {busy ? "Importando..." : "Confirmar importação"}
+          {confirming ? "Importando..." : "Confirmar importação"}
         </button>
         <button
           type="button"

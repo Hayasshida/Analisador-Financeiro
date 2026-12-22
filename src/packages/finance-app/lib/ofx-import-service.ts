@@ -1,108 +1,29 @@
 import type { SqlExecutor } from "../../database";
-import { AppError } from "./errors";
+import {
+  assertBankAccountForUser,
+  assertOptionalLinkedEntityForUser,
+  findEntryByIdForUser,
+} from "./entry-helpers";
 import { parseOfxDocument } from "./ofx-parser";
 import type {
   App,
   ConfirmOfxImportInput,
   Entry,
-  EntrySource,
   OfxImportPreview,
   OfxImportResult,
+  OfxPreviewDuplicateItem,
   OfxPreviewItem,
   PreviewOfxImportInput,
   User,
 } from "./types";
 
-interface EntryRow {
-  id: string;
-  user_id: string;
-  bank_account_id: string;
-  person_id: string | null;
-  category_id: string | null;
-  amount_cents: number;
-  occurred_on: string;
-  description: string;
-  source: EntrySource;
-  import_key: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-function mapEntryRow(row: EntryRow): Entry {
-  return {
-    id: row.id,
-    userId: row.user_id,
-    bankAccountId: row.bank_account_id,
-    personId: row.person_id,
-    categoryId: row.category_id,
-    amountCents: row.amount_cents,
-    occurredOn: row.occurred_on,
-    description: row.description,
-    source: row.source,
-    importKey: row.import_key,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
+const ARCHIVED_OFX_ACCOUNT_MESSAGE =
+  "Não é possível realizar Importação OFX em uma Conta Bancária arquivada.";
 
 export function createOfxImportService(
   db: SqlExecutor,
   requireCurrentUser: () => User,
 ): App["ofxImport"] {
-  async function assertActiveBankAccountForUser(
-    executor: SqlExecutor,
-    userId: string,
-    bankAccountId: string,
-  ): Promise<string> {
-    const trimmed = bankAccountId.trim();
-    if (!trimmed) {
-      throw new AppError("VALIDATION_ERROR", "Selecione uma Conta Bancária.");
-    }
-
-    const rows = await executor.select<{
-      id: string;
-      archived_at: string | null;
-    }>(
-      `SELECT id, archived_at
-       FROM bank_accounts
-       WHERE id = $1 AND user_id = $2`,
-      [trimmed, userId],
-    );
-
-    const account = rows[0];
-    if (!account) {
-      throw new AppError("NOT_FOUND", "Conta Bancária não encontrada.");
-    }
-    if (account.archived_at !== null) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        "Não é possível realizar Importação OFX em uma Conta Bancária arquivada.",
-      );
-    }
-    return trimmed;
-  }
-
-  async function assertOptionalLinkedEntityForUser(
-    executor: SqlExecutor,
-    userId: string,
-    entityId: string | null,
-    table: "people" | "categories",
-    notFoundMessage: string,
-    verifiedIds: Set<string>,
-  ): Promise<void> {
-    if (entityId === null || verifiedIds.has(entityId)) {
-      return;
-    }
-    const rows = await executor.select<{ id: string }>(
-      `SELECT id FROM ${table} WHERE id = $1 AND user_id = $2`,
-      [entityId, userId],
-    );
-    if (rows.length === 0) {
-      throw new AppError("NOT_FOUND", notFoundMessage);
-    }
-    verifiedIds.add(entityId);
-  }
-
   async function loadExistingImportKeys(
     executor: SqlExecutor,
     userId: string,
@@ -122,10 +43,14 @@ export function createOfxImportService(
   return {
     async preview(input: PreviewOfxImportInput): Promise<OfxImportPreview> {
       const user = requireCurrentUser();
-      const bankAccountId = await assertActiveBankAccountForUser(
+      const bankAccountId = await assertBankAccountForUser(
         db,
         user.id,
         input.bankAccountId,
+        {
+          requireActive: true,
+          archivedMessage: ARCHIVED_OFX_ACCOUNT_MESSAGE,
+        },
       );
 
       const parsed = await parseOfxDocument(input.bytes);
@@ -136,51 +61,33 @@ export function createOfxImportService(
       );
       const seenNewKeys = new Set<string>();
       const newItems: OfxPreviewItem[] = [];
-      const duplicateItems: OfxPreviewItem[] = [];
+      const duplicateItems: OfxPreviewDuplicateItem[] = [];
 
-      for (const tx of parsed.transactions) {
-        if (existingKeys.has(tx.importKey)) {
+      for (const item of parsed.entries) {
+        if (existingKeys.has(item.importKey)) {
           duplicateItems.push({
-            importKey: tx.importKey,
-            fitId: tx.fitId,
-            occurredOn: tx.occurredOn,
-            amountCents: tx.amountCents,
-            description: tx.description,
-            status: "duplicate",
+            ...item,
             duplicateReason: "already_imported",
           });
           continue;
         }
-        if (seenNewKeys.has(tx.importKey)) {
+        if (seenNewKeys.has(item.importKey)) {
           duplicateItems.push({
-            importKey: tx.importKey,
-            fitId: tx.fitId,
-            occurredOn: tx.occurredOn,
-            amountCents: tx.amountCents,
-            description: tx.description,
-            status: "duplicate",
+            ...item,
             duplicateReason: "duplicate_in_file",
           });
           continue;
         }
 
-        seenNewKeys.add(tx.importKey);
-        newItems.push({
-          importKey: tx.importKey,
-          fitId: tx.fitId,
-          occurredOn: tx.occurredOn,
-          amountCents: tx.amountCents,
-          description: tx.description,
-          status: "new",
-          duplicateReason: null,
-        });
+        seenNewKeys.add(item.importKey);
+        newItems.push({ ...item });
       }
 
       return {
         bankAccountId,
         ofxVersion: parsed.ofxVersion,
         detectedEncoding: parsed.detectedEncoding,
-        totalTransactions: parsed.transactions.length,
+        totalItems: parsed.entries.length,
         newItems,
         duplicateItems,
       };
@@ -193,10 +100,14 @@ export function createOfxImportService(
       const classifications = input.classifications ?? {};
 
       return db.transaction(async (tx) => {
-        const bankAccountId = await assertActiveBankAccountForUser(
+        const bankAccountId = await assertBankAccountForUser(
           tx,
           user.id,
           input.bankAccountId,
+          {
+            requireActive: true,
+            archivedMessage: ARCHIVED_OFX_ACCOUNT_MESSAGE,
+          },
         );
 
         const existingKeys = await loadExistingImportKeys(
@@ -211,7 +122,7 @@ export function createOfxImportService(
         const importedEntries: Entry[] = [];
         let skippedDuplicatesCount = 0;
 
-        for (const item of parsed.transactions) {
+        for (const item of parsed.entries) {
           if (seenKeys.has(item.importKey)) {
             skippedDuplicatesCount += 1;
             continue;
@@ -262,16 +173,9 @@ export function createOfxImportService(
             ],
           );
 
-          const rows = await tx.select<EntryRow>(
-            `SELECT id, user_id, bank_account_id, person_id, category_id,
-                    amount_cents, occurred_on, description, source, import_key,
-                    created_at, updated_at
-             FROM entries
-             WHERE id = $1 AND user_id = $2`,
-            [id, user.id],
-          );
-          if (rows[0]) {
-            importedEntries.push(mapEntryRow(rows[0]));
+          const created = await findEntryByIdForUser(tx, user.id, id);
+          if (created) {
+            importedEntries.push(created);
           }
         }
 

@@ -6,7 +6,7 @@ import {
   OFX_1X_ITAU_WINDOWS1252_BYTES,
   OFX_1X_OVERLAPPING_WINDOWS1252_BYTES,
   OFX_2X_NUBANK_UTF8_BYTES,
-  OFX_EMPTY_TRANSACTIONS_BYTES,
+  OFX_EMPTY_ENTRIES_BYTES,
 } from "../test/ofx-fixtures";
 import { useTestDatabase } from "../test/test-db";
 import { loginViaUi, setupUiTest } from "../test/ui-helpers";
@@ -77,6 +77,9 @@ describe("Importação OFX UI", () => {
     await user.click(
       screen.getByRole("button", { name: /selecionar arquivo ofx/i }),
     );
+    expect(filePicker.calls[0]?.filters).toEqual([
+      { name: "Extratos OFX", extensions: ["ofx", "OFX"] },
+    ]);
 
     // Preview displays filename, OFX 1.x metadata, and 3 new items preserving pt-BR accents
     expect(await screen.findByText(/extrato-itau-marco\.ofx/i)).toBeInTheDocument();
@@ -277,7 +280,7 @@ describe("Importação OFX UI", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows clear errors for invalid, empty-transaction, or unreadable files without altering DB and ignores cancelled file dialogs", async () => {
+  it("shows clear errors for invalid, empty-entries, or unreadable files without altering DB and ignores cancelled file dialogs", async () => {
     const { app, user, filePicker, itau } =
       await loginAndSeedBase(createTestDb);
 
@@ -288,7 +291,7 @@ describe("Importação OFX UI", () => {
     });
     filePicker.enqueue({
       name: "extrato-sem-movimentos.ofx",
-      bytes: OFX_EMPTY_TRANSACTIONS_BYTES,
+      bytes: OFX_EMPTY_ENTRIES_BYTES,
     });
     filePicker.enqueue(new Error("Permissão negada ao ler o arquivo."));
 
@@ -311,7 +314,7 @@ describe("Importação OFX UI", () => {
       /extrato ofx válido/i,
     );
 
-    // 3. Valid OFX without transactions
+    // 3. Valid OFX without Lançamentos
     await user.click(
       screen.getByRole("button", { name: /selecionar arquivo ofx/i }),
     );

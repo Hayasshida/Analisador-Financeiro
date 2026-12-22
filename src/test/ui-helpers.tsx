@@ -1,29 +1,17 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { FilePicker } from "../packages/file-picker";
-import {
-  createMemoryFilePicker,
-  type MemoryFilePicker,
-} from "../packages/file-picker/memory";
-import { createApp } from "../packages/finance-app";
 import type { InMemorySqlExecutor } from "../packages/database/memory";
+import { createMemoryFilePicker } from "../packages/file-picker/memory";
+import { createApp } from "../packages/finance-app";
 import { AppRoot } from "../ui/AppRoot";
 
-export interface SetupUiTestOptions {
-  readonly filePicker?: FilePicker;
-}
-
-export async function setupUiTest(
-  createTestDb: () => InMemorySqlExecutor,
-  options?: SetupUiTestOptions,
-) {
+export async function setupUiTest(createTestDb: () => InMemorySqlExecutor) {
   const db = createTestDb();
   const app = await createApp(db);
   const user = userEvent.setup();
-  const memoryFilePicker: MemoryFilePicker = createMemoryFilePicker();
-  const filePicker = options?.filePicker ?? memoryFilePicker;
+  const filePicker = createMemoryFilePicker();
   render(<AppRoot app={app} filePicker={filePicker} />);
-  return { app, db, user, filePicker: memoryFilePicker };
+  return { app, db, user, filePicker };
 }
 
 export async function loginViaUi(

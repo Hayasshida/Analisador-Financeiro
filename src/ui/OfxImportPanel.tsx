@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FilePicker, PickedFile } from "../packages/file-picker";
 import type {
   App,
@@ -20,7 +20,7 @@ interface OfxImportPanelProps {
 
 const OFX_FILE_PICK_OPTIONS = {
   title: "Selecionar extrato OFX",
-  filters: [{ name: "Extratos OFX", extensions: ["ofx"] }],
+  filters: [{ name: "Extratos OFX", extensions: ["ofx", "OFX"] }],
 } as const;
 
 function formatImportSuccessMessage(result: OfxImportResult): string {
@@ -80,6 +80,12 @@ export function OfxImportPanel({ app, filePicker }: OfxImportPanelProps) {
     const account = accounts.find((item) => item.id === selectedBankAccountId);
     return account ? formatBankAccountLabel(account) : "Conta Bancária";
   }, [accounts, selectedBankAccountId]);
+
+  const resetImportSession = useCallback(() => {
+    setSelectedFile(null);
+    setPreview(null);
+    setClassifications({});
+  }, []);
 
   // Single cancellation-safe load of active Contas Bancárias, Pessoas, and Categorias
   useEffect(() => {
@@ -147,8 +153,7 @@ export function OfxImportPanel({ app, filePicker }: OfxImportPanelProps) {
       })
       .catch((error) => {
         if (active) {
-          setPreview(null);
-          setSelectedFile(null);
+          resetImportSession();
           setErrorMessage(getErrorMessage(error));
         }
       })
@@ -161,9 +166,16 @@ export function OfxImportPanel({ app, filePicker }: OfxImportPanelProps) {
     return () => {
       active = false;
     };
-  }, [app, selectedFile, selectedBankAccountId]);
+  }, [app, selectedFile, selectedBankAccountId, resetImportSession]);
 
   const busy = picking || loadingPreview || confirming;
+  const activePreview =
+    selectedFile &&
+    preview &&
+    !loadingPreview &&
+    preview.bankAccountId === selectedBankAccountId
+      ? preview
+      : null;
 
   async function handleSelectFile() {
     if (!selectedBankAccountId) {
@@ -178,14 +190,22 @@ export function OfxImportPanel({ app, filePicker }: OfxImportPanelProps) {
       if (picked === null) {
         return;
       }
+      setPreview(null);
+      setClassifications({});
       setSelectedFile(picked);
     } catch (error) {
-      setPreview(null);
-      setSelectedFile(null);
+      resetImportSession();
       setErrorMessage(getFilePickErrorMessage(error));
     } finally {
       setPicking(false);
     }
+  }
+
+  function handleBankAccountChange(nextBankAccountId: string) {
+    setSelectedBankAccountId(nextBankAccountId);
+    setPreview(null);
+    setClassifications({});
+    setSuccessMessage(null);
   }
 
   function handleClassifyItem(importKey: string, patch: ClassifyEntryInput) {
@@ -206,14 +226,12 @@ export function OfxImportPanel({ app, filePicker }: OfxImportPanelProps) {
   }
 
   function handleCancelPreview() {
-    setSelectedFile(null);
-    setPreview(null);
-    setClassifications({});
+    resetImportSession();
     setErrorMessage(null);
   }
 
   async function handleConfirmImport() {
-    if (!selectedFile || !selectedBankAccountId || !preview) {
+    if (!selectedFile || !activePreview) {
       return;
     }
 
@@ -222,13 +240,11 @@ export function OfxImportPanel({ app, filePicker }: OfxImportPanelProps) {
     setConfirming(true);
     try {
       const result = await app.ofxImport.confirm({
-        bankAccountId: selectedBankAccountId,
+        bankAccountId: activePreview.bankAccountId,
         bytes: selectedFile.bytes,
         classifications,
       });
-      setSelectedFile(null);
-      setPreview(null);
-      setClassifications({});
+      resetImportSession();
       setReloadTick((current) => current + 1);
       setSuccessMessage(formatImportSuccessMessage(result));
     } catch (error) {
@@ -272,10 +288,9 @@ export function OfxImportPanel({ app, filePicker }: OfxImportPanelProps) {
                 <select
                   id="ofx-bank-account"
                   value={selectedBankAccountId}
-                  onChange={(event) => {
-                    setSelectedBankAccountId(event.target.value);
-                    setSuccessMessage(null);
-                  }}
+                  onChange={(event) =>
+                    handleBankAccountChange(event.target.value)
+                  }
                   disabled={busy}
                 >
                   {accounts.map((account) => (
@@ -317,15 +332,16 @@ export function OfxImportPanel({ app, filePicker }: OfxImportPanelProps) {
         )}
       </section>
 
-      {selectedFile && preview && (
+      {selectedFile && activePreview && (
         <OfxPreviewSection
           fileName={selectedFile.name}
           bankAccountName={selectedAccountName}
-          preview={preview}
+          preview={activePreview}
           people={people}
           categories={categories}
           classifications={classifications}
           busy={busy}
+          confirming={confirming}
           onClassifyItem={handleClassifyItem}
           onConfirm={handleConfirmImport}
           onCancel={handleCancelPreview}

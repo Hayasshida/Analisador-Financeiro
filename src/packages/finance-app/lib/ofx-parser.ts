@@ -1,9 +1,9 @@
 import { AppError } from "./errors";
 import { assertValidIsoDate } from "./financial-month";
 import { normalizePtBrText } from "./named-entity-service";
-import type { OfxVersion } from "./types";
+import type { OfxDetectedEncoding, OfxVersion } from "./types";
 
-export interface ParsedOfxTransaction {
+export interface ParsedOfxEntry {
   readonly importKey: string;
   readonly fitId: string | null;
   readonly occurredOn: string;
@@ -13,13 +13,56 @@ export interface ParsedOfxTransaction {
 
 export interface ParsedOfxDocument {
   readonly ofxVersion: OfxVersion;
-  readonly detectedEncoding: string;
-  readonly transactions: readonly ParsedOfxTransaction[];
+  readonly detectedEncoding: OfxDetectedEncoding;
+  readonly entries: readonly ParsedOfxEntry[];
+}
+
+const UNSIGNED_DEBIT_TRNTYPES = new Set([
+  "DEBIT",
+  "DIRECTDEBIT",
+  "FEE",
+  "SRVCHG",
+  "CHECK",
+  "CASH",
+  "REPEATPMT",
+]);
+
+function isUtf8Label(value: string): boolean {
+  return value === "UTF-8" || value === "UTF8" || value === "65001";
+}
+
+function isLegacyLatinLabel(value: string): boolean {
+  return (
+    value === "1252" ||
+    value === "WINDOWS-1252" ||
+    value === "CP1252" ||
+    value === "ISO-8859-1" ||
+    value === "ISO8859-1" ||
+    value === "8859-1" ||
+    value === "LATIN1"
+  );
+}
+
+function decodeUtf8OrFallbackWindows1252(bytes: Uint8Array): {
+  readonly text: string;
+  readonly detectedEncoding: OfxDetectedEncoding;
+} {
+  try {
+    return {
+      text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      detectedEncoding: "utf-8",
+    };
+  } catch {
+    return {
+      text: new TextDecoder("windows-1252").decode(bytes),
+      detectedEncoding: "windows-1252",
+    };
+  }
 }
 
 function decodeOfxBytes(bytes: Uint8Array): {
   readonly text: string;
-  readonly detectedEncoding: string;
+  readonly detectedEncoding: OfxDetectedEncoding;
 } {
   if (bytes.byteLength === 0) {
     throw new AppError("VALIDATION_ERROR", "O arquivo OFX está vazio.");
@@ -57,31 +100,34 @@ function decodeOfxBytes(bytes: Uint8Array): {
     );
   }
 
-  const headerPreview = new TextDecoder("latin1").decode(
-    bytes.subarray(0, 1024),
+  const previewSlice = new TextDecoder("latin1").decode(
+    bytes.subarray(0, 2048),
   );
+  const ofxTagIndex = previewSlice.search(/<OFX\b/i);
+  const headerSection =
+    ofxTagIndex >= 0 ? previewSlice.slice(0, ofxTagIndex) : previewSlice;
+
   const xmlEncodingMatch =
-    /<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i.exec(headerPreview);
-  const charsetMatch = /^CHARSET\s*:\s*([^\r\n]+)/im.exec(headerPreview);
-  const encodingMatch = /^ENCODING\s*:\s*([^\r\n]+)/im.exec(headerPreview);
+    /<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i.exec(headerSection);
+  const encodingMatch =
+    /(?:^|[\r\n\s])ENCODING\s*:\s*([^\r\n\s]+)/i.exec(headerSection);
+  const charsetMatch =
+    /(?:^|[\r\n\s])CHARSET\s*:\s*([^\r\n\s]+)/i.exec(headerSection);
 
-  const declaredEncoding = (xmlEncodingMatch?.[1] ?? "").trim().toUpperCase();
-  const charset = (charsetMatch?.[1] ?? "").trim().toUpperCase();
+  const xmlEncoding = (xmlEncodingMatch?.[1] ?? "").trim().toUpperCase();
   const encoding = (encodingMatch?.[1] ?? "").trim().toUpperCase();
+  const charset = (charsetMatch?.[1] ?? "").trim().toUpperCase();
 
-  const isLegacyLatin = (value: string) =>
-    value === "1252" ||
-    value === "WINDOWS-1252" ||
-    value === "CP1252" ||
-    value === "ISO-8859-1" ||
-    value === "ISO8859-1" ||
-    value === "8859-1" ||
-    value === "LATIN1";
+  // Per OFX 1.03 and XML 1.0, explicit UTF-8 in <?xml encoding=?> or ENCODING:UTF-8
+  // takes precedence over legacy CHARSET headers.
+  if (isUtf8Label(xmlEncoding) || isUtf8Label(encoding)) {
+    return decodeUtf8OrFallbackWindows1252(bytes);
+  }
 
   if (
-    isLegacyLatin(declaredEncoding) ||
-    isLegacyLatin(charset) ||
-    isLegacyLatin(encoding)
+    isLegacyLatinLabel(xmlEncoding) ||
+    isLegacyLatinLabel(encoding) ||
+    isLegacyLatinLabel(charset)
   ) {
     return {
       text: new TextDecoder("windows-1252").decode(bytes),
@@ -89,19 +135,7 @@ function decodeOfxBytes(bytes: Uint8Array): {
     };
   }
 
-  // Try strict UTF-8 first (covers UTF-8 declarations, OFX 2.x default, and CHARSET:NONE);
-  // fall back to Windows-1252 when invalid UTF-8 byte sequences are encountered.
-  try {
-    return {
-      text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-      detectedEncoding: "utf-8",
-    };
-  } catch {
-    return {
-      text: new TextDecoder("windows-1252").decode(bytes),
-      detectedEncoding: "windows-1252",
-    };
-  }
+  return decodeUtf8OrFallbackWindows1252(bytes);
 }
 
 function decodeXmlEntities(raw: string): string {
@@ -138,60 +172,152 @@ function decodeXmlEntities(raw: string): string {
   );
 }
 
-function cleanText(raw: string): string {
-  return decodeXmlEntities(raw).replace(/\s+/g, " ").trim();
+function collapseWhitespace(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim();
 }
 
 function extractLeafTagValue(block: string, tagName: string): string | null {
   const pattern = new RegExp(
-    `<${tagName}(?:\\s[^>]*)?(\\/?)>([^<]*)(?:</${tagName}>)?`,
+    `<${tagName}(?:\\s[^>]*?)?(\\/?)>(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([^<]*))(?:</${tagName}>)?`,
     "i",
   );
   const match = pattern.exec(block);
   if (!match || match[1] === "/") {
     return null;
   }
-  const value = cleanText(match[2] ?? "");
+  const cdataContent = match[2];
+  const plainContent = match[3];
+  const value =
+    cdataContent !== undefined
+      ? collapseWhitespace(cdataContent)
+      : collapseWhitespace(decodeXmlEntities(plainContent ?? ""));
   return value.length > 0 ? value : null;
+}
+
+function assertWellFormedOfx2Xml(ofxBody: string): void {
+  // Strip CDATA sections before checking tag balance so literal '<' inside CDATA is ignored
+  const withoutCdata = ofxBody.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
+  const stack: string[] = [];
+  const tagPattern = /<(\/?)([A-Za-z_][\w.:-]*)(?:\s[^>]*?)?(\/?)>/g;
+  let match = tagPattern.exec(withoutCdata);
+
+  while (match !== null) {
+    const isClosing = match[1] === "/";
+    const tagName = match[2]!.toUpperCase();
+    const isSelfClosing = match[3] === "/";
+
+    if (isClosing) {
+      if (isSelfClosing || stack.length === 0 || stack[stack.length - 1] !== tagName) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "O arquivo OFX 2.x (XML) está incompleto ou corrompido.",
+        );
+      }
+      stack.pop();
+    } else if (!isSelfClosing) {
+      stack.push(tagName);
+    }
+
+    match = tagPattern.exec(withoutCdata);
+  }
+
+  if (stack.length > 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "O arquivo OFX 2.x (XML) está incompleto ou corrompido.",
+    );
+  }
 }
 
 function parseOfxDate(raw: string): string {
   const match =
-    /^(\d{4})(\d{2})(\d{2})(?:\d{4,6}(?:\.\d+)?)?(?:\[[^\]]+\])?$/.exec(
+    /^(\d{4})(\d{2})(\d{2})(?:\d{2}(?:\d{2}(?:\d{2}(?:\.\d+)?)?)?)?(?:\s*\[[^\]]+\])?$/.exec(
       raw.trim(),
     );
   if (!match) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Arquivo OFX contém data de lançamento inválida.",
+      "Arquivo OFX contém data de Lançamento inválida.",
     );
   }
-  return assertValidIsoDate(`${match[1]}-${match[2]}-${match[3]}`);
+  try {
+    return assertValidIsoDate(`${match[1]}-${match[2]}-${match[3]}`);
+  } catch {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Arquivo OFX contém data de Lançamento inválida.",
+    );
+  }
+}
+
+function splitUnsignedDecimalParts(unsignedRaw: string): {
+  readonly wholeDigits: string;
+  readonly fracDigits: string;
+} | null {
+  // Pure integer or simple decimal with '.' or ',' (including leading decimal like .50 or ,50)
+  const simpleMatch = /^(\d*)(?:([.,])(\d+))?$/.exec(unsignedRaw);
+  if (simpleMatch) {
+    const whole = simpleMatch[1] ?? "";
+    const frac = simpleMatch[3] ?? "";
+    if (whole.length === 0 && frac.length === 0) {
+      return null;
+    }
+    return {
+      wholeDigits: whole || "0",
+      fracDigits: frac,
+    };
+  }
+
+  // Grouped thousands with explicit decimal separator: e.g. 1.500,00 or 1,500.00
+  const brGroupedMatch = /^(\d{1,3}(?:\.\d{3})+),(\d+)$/.exec(unsignedRaw);
+  if (brGroupedMatch) {
+    return {
+      wholeDigits: brGroupedMatch[1]!.replace(/\./g, ""),
+      fracDigits: brGroupedMatch[2]!,
+    };
+  }
+
+  const usGroupedMatch = /^(\d{1,3}(?:,\d{3})+)\.(\d+)$/.exec(unsignedRaw);
+  if (usGroupedMatch) {
+    return {
+      wholeDigits: usGroupedMatch[1]!.replace(/,/g, ""),
+      fracDigits: usGroupedMatch[2]!,
+    };
+  }
+
+  return null;
 }
 
 function parseOfxAmountCents(raw: string, trnType: string | null): number {
   const trimmed = raw.trim();
-  const match = /^([+-]?)(\d+)(?:([.,])(\d+))?$/.exec(trimmed);
-  if (!match) {
+  const signMatch = /^([+-]?)(.+)$/.exec(trimmed);
+  if (!signMatch) {
     throw new AppError(
       "VALIDATION_ERROR",
       "Arquivo OFX contém valor monetário inválido.",
     );
   }
 
-  const explicitSign = match[1] ?? "";
-  const wholePart = Number.parseInt(match[2]!, 10);
-  const fracRaw = match[4] ?? "";
+  const explicitSign = signMatch[1] ?? "";
+  const unsignedPart = signMatch[2]!.trim();
+  const parts = splitUnsignedDecimalParts(unsignedPart);
+  if (!parts) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Arquivo OFX contém valor monetário inválido.",
+    );
+  }
 
   // Reject non-zero sub-cent precision rather than silently rounding
-  if (fracRaw.length > 2 && /[^0]/.test(fracRaw.slice(2))) {
+  if (parts.fracDigits.length > 2 && /[^0]/.test(parts.fracDigits.slice(2))) {
     throw new AppError(
       "VALIDATION_ERROR",
       "Arquivo OFX contém valor monetário com mais de duas casas decimais.",
     );
   }
 
-  const centsPart = Number.parseInt(`${fracRaw}00`.slice(0, 2), 10);
+  const wholePart = Number.parseInt(parts.wholeDigits, 10);
+  const centsPart = Number.parseInt(`${parts.fracDigits}00`.slice(0, 2), 10);
   const absCents = wholePart * 100 + centsPart;
 
   if (!Number.isSafeInteger(absCents) || absCents === 0) {
@@ -206,7 +332,7 @@ function parseOfxAmountCents(raw: string, trnType: string | null): number {
     sign = -1;
   } else if (explicitSign === "+") {
     sign = 1;
-  } else if (trnType?.toUpperCase() === "DEBIT") {
+  } else if (trnType && UNSIGNED_DEBIT_TRNTYPES.has(trnType.toUpperCase())) {
     sign = -1;
   } else {
     sign = 1;
@@ -290,6 +416,10 @@ export async function parseOfxDocument(
     openOfxMatch.index + openOfxMatch[0].length + closeOfxMatch.index,
   );
 
+  if (ofxVersion === "2.x") {
+    assertWellFormedOfx2Xml(ofxBody);
+  }
+
   const openStmtCount = (ofxBody.match(/<STMTTRN\b[^>]*>/gi) ?? []).length;
   const closeStmtCount = (ofxBody.match(/<\/STMTTRN>/gi) ?? []).length;
   if (openStmtCount !== closeStmtCount) {
@@ -299,7 +429,7 @@ export async function parseOfxDocument(
     );
   }
 
-  const transactions: ParsedOfxTransaction[] = [];
+  const entries: ParsedOfxEntry[] = [];
   const blockPattern = /<STMTTRN\b[^>]*>([\s\S]*?)<\/STMTTRN>/gi;
   let match = blockPattern.exec(ofxBody);
   while (match !== null) {
@@ -331,7 +461,7 @@ export async function parseOfxDocument(
       ? `fitid:${fitId}`
       : await computeFallbackImportKey(occurredOn, amountCents, description);
 
-    transactions.push({
+    entries.push({
       importKey,
       fitId,
       occurredOn,
@@ -341,7 +471,14 @@ export async function parseOfxDocument(
     match = blockPattern.exec(ofxBody);
   }
 
-  if (transactions.length === 0) {
+  if (entries.length !== openStmtCount) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "O arquivo OFX está incompleto ou corrompido (bloco <STMTTRN> malformado).",
+    );
+  }
+
+  if (entries.length === 0) {
     throw new AppError(
       "VALIDATION_ERROR",
       "O arquivo OFX não contém movimentações para importar.",
@@ -351,6 +488,6 @@ export async function parseOfxDocument(
   return {
     ofxVersion,
     detectedEncoding,
-    transactions,
+    entries,
   };
 }

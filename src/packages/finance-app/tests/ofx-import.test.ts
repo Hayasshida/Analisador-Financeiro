@@ -5,7 +5,7 @@ import {
   OFX_1X_ITAU_WINDOWS1252_BYTES,
   OFX_1X_OVERLAPPING_WINDOWS1252_BYTES,
   OFX_2X_NUBANK_UTF8_BYTES,
-  OFX_EMPTY_TRANSACTIONS_BYTES,
+  OFX_EMPTY_ENTRIES_BYTES,
   OFX_NO_FITID_REIMPORT_VARIANT_BYTES,
   OFX_NO_FITID_WINDOWS1252_BYTES,
 } from "../../../test/ofx-fixtures";
@@ -71,7 +71,7 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
     expect(preview.bankAccountId).toBe(account.id);
     expect(preview.ofxVersion).toBe("1.x");
     expect(preview.detectedEncoding).toBe("windows-1252");
-    expect(preview.totalTransactions).toBe(3);
+    expect(preview.totalItems).toBe(3);
     expect(preview.duplicateItems).toEqual([]);
     expect(preview.newItems).toEqual([
       {
@@ -80,8 +80,6 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         occurredOn: "2026-03-10",
         amountCents: -15_050,
         description: "COMPRA PÃO DE AÇÚCAR",
-        status: "new",
-        duplicateReason: null,
       },
       {
         importKey: "fitid:20260315002",
@@ -89,8 +87,6 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         occurredOn: "2026-03-15",
         amountCents: 450_000,
         description: "SALÁRIO EMPRESA LTDA",
-        status: "new",
-        duplicateReason: null,
       },
       {
         importKey: "fitid:20260318003",
@@ -98,8 +94,6 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         occurredOn: "2026-03-18",
         amountCents: -8_990,
         description: "FARMÁCIA SÃO JOSÉ – FILIAL",
-        status: "new",
-        duplicateReason: null,
       },
     ]);
 
@@ -130,7 +124,7 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
     expect(accounts[0]?.currentBalanceCents).toBe(525_960);
   });
 
-  it("parses OFX 2.x XML in UTF-8 (credit card statements, XML entities, NAME+MEMO rules) and handles comma decimals, unsigned DEBIT, and CHARSET:NONE fallback", async () => {
+  it("parses OFX 2.x XML in UTF-8 (credit card statements, XML entities, CDATA, NAME+MEMO) and handles ENCODING:UTF-8 precedence, decimals, unsigned debits, and CHARSET:NONE fallback", async () => {
     const { app, account } = await createAuthenticatedFixture();
 
     const ofx2Preview = await app.ofxImport.preview({
@@ -147,8 +141,6 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         occurredOn: "2026-03-12",
         amountCents: -4_275,
         description: "Café & Companhia - Parcela 1/1",
-        status: "new",
-        duplicateReason: null,
       },
       {
         importKey: "fitid:nu-20260314-02",
@@ -156,12 +148,63 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         occurredOn: "2026-03-14",
         amountCents: 1_990,
         description: "Estorno Assinatura",
-        status: "new",
-        duplicateReason: null,
       },
     ]);
 
-    // CHARSET:NONE with raw Windows-1252 bytes + decimal comma + unsigned DEBIT + numeric entity
+    // OFX 2.x XML with CDATA and self-closing empty FITID
+    const cdataBytes = encodeUtf8(`<?xml version="1.0" encoding="UTF-8"?>
+<OFX>
+  <BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+    <STMTTRN>
+      <TRNTYPE>DEBIT</TRNTYPE>
+      <DTPOSTED>2026031610 [-3:BRT]</DTPOSTED>
+      <TRNAMT>-.50</TRNAMT>
+      <FITID />
+      <MEMO><![CDATA[Café & <Cia>]]></MEMO>
+    </STMTTRN>
+  </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1>
+</OFX>`);
+
+    const cdataPreview = await app.ofxImport.preview({
+      bankAccountId: account.id,
+      bytes: cdataBytes,
+    });
+    expect(cdataPreview.newItems).toHaveLength(1);
+    expect(cdataPreview.newItems[0]).toMatchObject({
+      fitId: null,
+      occurredOn: "2026-03-16",
+      amountCents: -50,
+      description: "Café & <Cia>",
+    });
+    expect(cdataPreview.newItems[0]?.importKey).toMatch(/^fallback:[0-9a-f]{64}$/);
+
+    // OFX 1.x where ENCODING:UTF-8 takes precedence over legacy CHARSET:1252
+    const utf8PrecedenceBytes = encodeUtf8(
+      [
+        "OFXHEADER:100 DATA:OFXSGML VERSION:102 ENCODING:UTF-8 CHARSET:1252",
+        "<OFX><BANKTRANLIST><STMTTRN>",
+        "<TRNTYPE>DEBIT",
+        "<DTPOSTED>20260317120000 [-3:BRT]",
+        "<TRNAMT>-1.500,25",
+        "<FITID>utf8-prec-1",
+        "<MEMO>Pão de Açúcar – São Paulo",
+        "</STMTTRN></BANKTRANLIST></OFX>",
+      ].join("\n"),
+    );
+    const utf8PrecPreview = await app.ofxImport.preview({
+      bankAccountId: account.id,
+      bytes: utf8PrecedenceBytes,
+    });
+    expect(utf8PrecPreview.detectedEncoding).toBe("utf-8");
+    expect(utf8PrecPreview.newItems[0]).toEqual({
+      importKey: "fitid:utf8-prec-1",
+      fitId: "utf8-prec-1",
+      occurredOn: "2026-03-17",
+      amountCents: -150_025,
+      description: "Pão de Açúcar – São Paulo",
+    });
+
+    // CHARSET:NONE with raw Windows-1252 bytes + decimal comma + grouped US amount + unsigned DEBIT/FEE + numeric entity
     const quirksBytes = encodeWindows1252(
       [
         "OFXHEADER:100",
@@ -180,7 +223,7 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         "<MEMO>Padaria Pão &amp; Café &#35;1",
         "</STMTTRN>",
         "<STMTTRN>",
-        "<TRNTYPE>DEBIT",
+        "<TRNTYPE>FEE",
         "<DTPOSTED>20260312",
         "<TRNAMT>25.00",
         "<FITID>q2",
@@ -189,7 +232,7 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         "<STMTTRN>",
         "<TRNTYPE>CREDIT",
         "<DTPOSTED>20260313",
-        "<TRNAMT>1200,5",
+        "<TRNAMT>1,200.50",
         "<FITID>q3",
         "<NAME>PIX</NAME>",
         "<MEMO>PIX Recebido João</MEMO>",
@@ -213,8 +256,6 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         occurredOn: "2026-03-11",
         amountCents: -4_590,
         description: "Padaria Pão & Café #1",
-        status: "new",
-        duplicateReason: null,
       },
       {
         importKey: "fitid:q2",
@@ -222,8 +263,6 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         occurredOn: "2026-03-12",
         amountCents: -2_500,
         description: "Tarifa Bancária",
-        status: "new",
-        duplicateReason: null,
       },
       {
         importKey: "fitid:q3",
@@ -231,8 +270,6 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         occurredOn: "2026-03-13",
         amountCents: 120_050,
         description: "PIX Recebido João",
-        status: "new",
-        duplicateReason: null,
       },
     ]);
   });
@@ -245,13 +282,13 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
       initialBalanceCents: 0,
     });
 
-    // 1. Import OFX 1.x with FITIDs into primary account
+    // 1. Import OFX 1.x with FITIDs into primary Conta Bancária
     await app.ofxImport.confirm({
       bankAccountId: account.id,
       bytes: OFX_1X_ITAU_WINDOWS1252_BYTES,
     });
 
-    // Overlapping file on SAME account detects 2 already_imported duplicates and 1 new item
+    // Overlapping file on SAME Conta Bancária detects 2 already_imported duplicates and 1 new item
     const overlapPreview = await app.ofxImport.preview({
       bankAccountId: account.id,
       bytes: OFX_1X_OVERLAPPING_WINDOWS1252_BYTES,
@@ -263,18 +300,15 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
     expect(
       overlapPreview.duplicateItems.map((i) => ({
         fitId: i.fitId,
-        status: i.status,
         reason: i.duplicateReason,
       })),
     ).toEqual([
       {
         fitId: "20260310001",
-        status: "duplicate",
         reason: "already_imported",
       },
       {
         fitId: "20260318003",
-        status: "duplicate",
         reason: "already_imported",
       },
     ]);
@@ -309,9 +343,13 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
     });
     expect(noFitIdPreview.newItems).toHaveLength(2);
     expect(noFitIdPreview.newItems[0]?.fitId).toBeNull();
-    expect(noFitIdPreview.newItems[0]?.importKey).toMatch(/^fallback:[0-9a-f]{64}$/);
+    expect(noFitIdPreview.newItems[0]?.importKey).toMatch(
+      /^fallback:[0-9a-f]{64}$/,
+    );
     expect(noFitIdPreview.newItems[1]?.fitId).toBeNull();
-    expect(noFitIdPreview.newItems[1]?.importKey).toMatch(/^fallback:[0-9a-f]{64}$/);
+    expect(noFitIdPreview.newItems[1]?.importKey).toMatch(
+      /^fallback:[0-9a-f]{64}$/,
+    );
     expect(noFitIdPreview.newItems[0]?.importKey).not.toBe(
       noFitIdPreview.newItems[1]?.importKey,
     );
@@ -330,7 +368,6 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
     expect(variantPreview.duplicateItems[0]).toMatchObject({
       occurredOn: "2026-03-11",
       amountCents: -4_590,
-      status: "duplicate",
       duplicateReason: "already_imported",
     });
     expect(variantPreview.newItems).toHaveLength(1);
@@ -340,7 +377,7 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
       description: "Reembolso João",
     });
 
-    // Same no-FITID file on ANOTHER account still shows all items as new
+    // Same no-FITID file on ANOTHER Conta Bancária still shows all items as new
     const otherNoFitIdPreview = await app.ofxImport.preview({
       bankAccountId: otherAccount.id,
       bytes: OFX_NO_FITID_WINDOWS1252_BYTES,
@@ -477,7 +514,7 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
     expect(noFitIdReimport.newItems[0]?.description).toBe("Reembolso João");
   });
 
-  it("applies optional Pessoa and Categoria classifications on confirm, rolls back atomically on invalid classification, rejects archived accounts, and isolates Usuários", async () => {
+  it("applies optional Pessoa and Categoria classifications on confirm, rolls back atomically on invalid classification, rejects archived Contas Bancárias, and isolates Usuários", async () => {
     const { app, account, maria, alimentacao, salario } =
       await createAuthenticatedFixture();
 
@@ -487,7 +524,7 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
     });
     await app.bankAccounts.archive(archivedAccount.id);
 
-    // Archived account rejected on preview and confirm
+    // Archived Conta Bancária rejected on preview and confirm
     await expect(
       app.ofxImport.preview({
         bankAccountId: archivedAccount.id,
@@ -599,7 +636,7 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
     expect(await app.entries.list()).toEqual([]);
   });
 
-  it("rejects empty, non-OFX, corrupted, truncated, malformed-field, and zero-transaction files with clear errors without modifying the database", async () => {
+  it("rejects empty, non-OFX, corrupted, truncated, malformed XML/fields, and empty-entries files with clear errors without modifying the database", async () => {
     const { app, account } = await createAuthenticatedFixture();
 
     const invalidCases: readonly {
@@ -637,8 +674,28 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         messagePattern: /corrompido|incompleto/i,
       },
       {
-        label: "valid OFX with zero transactions",
-        bytes: OFX_EMPTY_TRANSACTIONS_BYTES,
+        label: "out-of-order closing </STMTTRN> masking truncated block",
+        bytes: encodeUtf8(
+          "<OFX><BANKTRANLIST></STMTTRN><STMTTRN><DTPOSTED>20260310<TRNAMT>-10.00<MEMO>Ok</STMTTRN><STMTTRN><DTPOSTED>20260311<TRNAMT>-5.00<MEMO>Truncado</BANKTRANLIST></OFX>",
+        ),
+        messagePattern: /corrompido|incompleto/i,
+      },
+      {
+        label: "malformed OFX 2.x XML mismatched closing tag",
+        bytes: encodeUtf8(`<?xml version="1.0" encoding="UTF-8"?>
+<OFX>
+  <BANKTRANLIST>
+    <STMTTRN>
+      <DTPOSTED>20260310</DTPOSTED>
+      <TRNAMT>-10.00</ERRADO>
+    </STMTTRN>
+  </BANKTRANLIST>
+</OFX>`),
+        messagePattern: /corrompido|incompleto/i,
+      },
+      {
+        label: "valid OFX with zero Lançamentos",
+        bytes: OFX_EMPTY_ENTRIES_BYTES,
         messagePattern: /não contém movimentações/i,
       },
       {
@@ -646,7 +703,7 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         bytes: encodeUtf8(
           "<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20260230<TRNAMT>-10.00<MEMO>Data invalida</STMTTRN></BANKTRANLIST></OFX>",
         ),
-        messagePattern: /data/i,
+        messagePattern: /arquivo ofx contém data de lançamento inválida/i,
       },
       {
         label: "non-numeric amount",

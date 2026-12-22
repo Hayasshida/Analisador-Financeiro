@@ -291,7 +291,7 @@ export const OFX_NO_FITID_REIMPORT_VARIANT_BYTES = encodeWindows1252(
   ].join("\n"),
 );
 
-export const OFX_EMPTY_TRANSACTIONS_BYTES = encodeUtf8(`<?xml version="1.0" encoding="UTF-8"?>
+export const OFX_EMPTY_ENTRIES_BYTES = encodeUtf8(`<?xml version="1.0" encoding="UTF-8"?>
 <OFX>
   <BANKMSGSRSV1>
     <STMTTRNRS>

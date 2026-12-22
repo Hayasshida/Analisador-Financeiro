@@ -9,14 +9,14 @@ function extractFileName(filePath: string): string {
   return baseName || filePath;
 }
 
-function toError(cause: unknown, fallbackMessage: string): Error {
+function toError(cause: unknown): Error {
   if (cause instanceof Error) {
     return cause;
   }
   if (typeof cause === "string" && cause.trim()) {
-    return new Error(cause);
+    return new Error(cause.trim());
   }
-  return new Error(fallbackMessage);
+  return new Error("");
 }
 
 export function createTauriFilePicker(): FilePicker {
@@ -43,7 +43,7 @@ export function createTauriFilePicker(): FilePicker {
           bytes,
         };
       } catch (error) {
-        throw toError(error, "Não foi possível ler o arquivo selecionado.");
+        throw toError(error);
       }
     },
   };

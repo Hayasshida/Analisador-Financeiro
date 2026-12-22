@@ -170,6 +170,12 @@ export interface ListEntriesFilter {
 
 export type OfxVersion = "1.x" | "2.x";
 
+export type OfxDetectedEncoding =
+  | "utf-8"
+  | "utf-16le"
+  | "utf-16be"
+  | "windows-1252";
+
 export type OfxDuplicateReason = "already_imported" | "duplicate_in_file";
 
 export interface PreviewOfxImportInput {
@@ -183,17 +189,19 @@ export interface OfxPreviewItem {
   readonly occurredOn: string;
   readonly amountCents: number;
   readonly description: string;
-  readonly status: "new" | "duplicate";
-  readonly duplicateReason: OfxDuplicateReason | null;
+}
+
+export interface OfxPreviewDuplicateItem extends OfxPreviewItem {
+  readonly duplicateReason: OfxDuplicateReason;
 }
 
 export interface OfxImportPreview {
   readonly bankAccountId: string;
   readonly ofxVersion: OfxVersion;
-  readonly detectedEncoding: string;
-  readonly totalTransactions: number;
+  readonly detectedEncoding: OfxDetectedEncoding;
+  readonly totalItems: number;
   readonly newItems: readonly OfxPreviewItem[];
-  readonly duplicateItems: readonly OfxPreviewItem[];
+  readonly duplicateItems: readonly OfxPreviewDuplicateItem[];
 }
 
 export interface ConfirmOfxImportInput {
