@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { useTestDatabase } from "../test/test-db";
-import { createApp } from "./create-app";
-import { AppError } from "./errors";
+import { useTestDatabase } from "../../../test/test-db";
+import { AppError, createApp } from "../index";
 
 const createTestDb = useTestDatabase();
 
@@ -137,7 +136,7 @@ describe("Auth, seed categories, and session isolation", () => {
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
   });
 
-  it("maps concurrent duplicate-username SQLite errors even when thrown as plain strings", async () => {
+  it("maps concurrent duplicate-username SQLite errors consistently", async () => {
     const db = createTestDb();
     const app = await createApp(db);
 

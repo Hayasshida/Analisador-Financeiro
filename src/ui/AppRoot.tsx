@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { App, User } from "../app/types";
+import type { App, User } from "../packages/finance-app";
 import { AuthenticatedShell } from "./AuthenticatedShell";
 import { AuthScreen } from "./AuthScreen";
 

@@ -1,5 +1,4 @@
-import { runMigrations } from "../db/migrations";
-import type { SqlExecutor } from "../db/sql-executor";
+import { runMigrations, type SqlExecutor } from "../../database";
 import { createAuthService } from "./auth-service";
 import { createCategoryService } from "./category-service";
 import type { App } from "./types";

@@ -2,7 +2,7 @@ import { afterEach } from "vitest";
 import {
   createInMemorySqlExecutor,
   type InMemorySqlExecutor,
-} from "../db/in-memory-sql-executor";
+} from "../packages/database/memory";
 
 export function useTestDatabase(): () => InMemorySqlExecutor {
   const openDatabases: InMemorySqlExecutor[] = [];

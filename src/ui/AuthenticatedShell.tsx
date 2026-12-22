@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { App, Category, User } from "../app/types";
+import type { App, Category, User } from "../packages/finance-app";
 
 interface AuthenticatedShellProps {
   readonly app: App;

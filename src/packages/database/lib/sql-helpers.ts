@@ -13,6 +13,23 @@ export function normalizeSqlParams(
   });
 }
 
+export function isUniqueConstraintError(
+  error: unknown,
+  column?: string,
+): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!/UNIQUE constraint failed/i.test(message)) {
+    return false;
+  }
+  if (!column) {
+    return true;
+  }
+  const escapedColumn = column.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`UNIQUE constraint failed:\\s*${escapedColumn}\\b`, "i").test(
+    message,
+  );
+}
+
 export interface RawSqlOperations {
   executeRaw(
     sql: string,
@@ -76,7 +93,9 @@ export function createQueuedSqlExecutor(ops: RawSqlOperations): SqlExecutor {
             assertActive();
             return ops.selectRaw<R>(sql, params);
           },
-          async transaction<R>(nestedFn: (nestedTx: SqlExecutor) => Promise<R>): Promise<R> {
+          async transaction<R>(
+            nestedFn: (nestedTx: SqlExecutor) => Promise<R>,
+          ): Promise<R> {
             assertActive();
             return nestedFn(tx);
           },

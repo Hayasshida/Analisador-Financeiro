@@ -1,0 +1,19 @@
+# Coding Standards
+
+Judgement-call standards for `/code-review`. Mechanical rules live in `tsconfig.json`, `.dependency-cruiser.cjs`, and `.github/workflows/ci.yml` instead of here.
+
+## Domain language & locale
+
+- Match `GLOSSARY.md` across UI copy, errors, types, and test descriptions: pt-BR in user-facing copy, English in code and SQL identifiers mapped directly to the glossary.
+- Keep monetary amounts as integer centavos (`*_cents`) in BRL (`R$`); never compute financial totals with floating-point reais.
+
+## Persistence & Tauri runtime parity
+
+- Keep `src/packages/database/tauri.ts` and `src/packages/database/memory.ts` behaviourally aligned behind `SqlExecutor`: use `$1, $2, ...` positional SQL placeholders, run one DDL statement per `execute()` call in migrations, and serialize operations through the shared FIFO queue.
+- Treat SQLite / Tauri IPC rejections as `unknown` (`Error | string`); use `isUniqueConstraintError` (or similar helpers in `src/packages/database`) rather than assuming `error instanceof Error`.
+- Deduplicate app bootstrap initialization (`main.tsx`) behind a shared promise so React `<StrictMode>` double-mounts never race `runMigrations()`.
+- Scope every authenticated query, mutation, and delete by the active `user_id` inside SQL.
+
+## Testing seam discipline
+
+- Test behaviour through public package entry points against real in-memory SQLite (`useTestDatabase()`), and mount real React screens against `createApp(db)`. Avoid mocking internal modules or querying private helpers directly.

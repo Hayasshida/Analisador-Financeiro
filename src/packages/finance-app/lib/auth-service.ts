@@ -1,4 +1,4 @@
-import type { SqlExecutor } from "../db/sql-executor";
+import { isUniqueConstraintError, type SqlExecutor } from "../../database";
 import { seedDefaultCategories } from "./category-service";
 import { AppError } from "./errors";
 import { hashPassword, verifyPassword } from "./password";
@@ -43,10 +43,6 @@ function usernameAlreadyExistsError(): AppError {
 
 function invalidCredentialsError(): AppError {
   return new AppError("INVALID_CREDENTIALS", "Login ou senha inválidos.");
-}
-
-function getErrorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export interface AuthServiceWithSession {
@@ -114,7 +110,7 @@ export function createAuthService(db: SqlExecutor): AuthServiceWithSession {
             await seedDefaultCategories(tx, userId, now);
           });
         } catch (error) {
-          if (/UNIQUE constraint failed: users\.username/i.test(getErrorText(error))) {
+          if (isUniqueConstraintError(error, "users.username")) {
             throw usernameAlreadyExistsError();
           }
           throw error;

@@ -1,8 +1,7 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createApp } from "./app/create-app";
-import type { App } from "./app/types";
-import { createTauriSqlExecutor } from "./db/tauri-sql-executor";
+import { createApp, type App } from "./packages/finance-app";
+import { createTauriSqlExecutor } from "./packages/database/tauri";
 import { AppRoot } from "./ui/AppRoot";
 import "./ui/styles.css";
 

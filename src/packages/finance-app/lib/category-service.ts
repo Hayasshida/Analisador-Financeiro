@@ -1,4 +1,4 @@
-import type { SqlExecutor } from "../db/sql-executor";
+import type { SqlExecutor } from "../../database";
 import type { Category, User } from "./types";
 
 const DEFAULT_CATEGORIES: readonly string[] = [

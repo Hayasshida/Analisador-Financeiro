@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { useTestDatabase } from "../test/test-db";
-import { runMigrations } from "./migrations";
-import type { SqlExecutor } from "./sql-executor";
+import { useTestDatabase } from "../../../test/test-db";
+import {
+  isUniqueConstraintError,
+  runMigrations,
+  type SqlExecutor,
+} from "../index";
 
 const createTestDb = useTestDatabase();
 
@@ -95,5 +98,27 @@ describe("In-memory SQLite executor and initial migrations", () => {
     });
 
     await expect(leakedTx!.select("SELECT 1")).rejects.toThrow(/no longer active/i);
+  });
+
+  it("detects SQLite unique constraint errors from both Error objects and plain Tauri IPC strings", () => {
+    expect(
+      isUniqueConstraintError(
+        new Error("UNIQUE constraint failed: users.username"),
+        "users.username",
+      ),
+    ).toBe(true);
+    expect(
+      isUniqueConstraintError(
+        "error returned from database: (code: 2067) UNIQUE constraint failed: users.username",
+        "users.username",
+      ),
+    ).toBe(true);
+    expect(
+      isUniqueConstraintError(
+        "UNIQUE constraint failed: categories.name",
+        "users.username",
+      ),
+    ).toBe(false);
+    expect(isUniqueConstraintError(new Error("database is locked"))).toBe(false);
   });
 });

@@ -67,23 +67,30 @@ module.exports = {
     },
     {
       name: "no-circular",
-      comment: "No dependency cycles. Scope to `^${R}/` if you want to allow cycles outside packages.",
+      comment:
+        "No dependency cycles. Scope to `^${R}/` if you want to allow cycles outside packages.",
       severity: "error",
       from: {},
       to: { circular: true, viaOnly: { dependencyTypesNot: ["type-only"] } },
     },
 
-    // --- Layering (optional, off by default) ----------------------------------
-    // Interface-hiding controls HOW you import (through the entry points).
-    // Layering controls WHICH packages may depend on which. Add your own rules
-    // here, e.g.:
-    //
-    // {
-    //   name: "ui-may-not-depend-on-billing",
-    //   severity: "error",
-    //   from: { path: `^${R}/ui/` },
-    //   to:   { path: `^${R}/billing/` },
-    // },
+    // --- Repo guardrails & layering -------------------------------------------
+    {
+      name: "no-direct-tauri-sql",
+      comment:
+        "All SQLite access must pass through the database package's SqlExecutor seam so queries stay serialized and testable in memory.",
+      severity: "error",
+      from: { pathNot: `^${R}/database/` },
+      to: { path: "node_modules/@tauri-apps/plugin-sql" },
+    },
+    {
+      name: "database-independent-of-app",
+      comment:
+        "The database package is a low-level persistence seam and may not depend on finance-app or UI modules.",
+      severity: "error",
+      from: { path: `^${R}/database/` },
+      to: { path: `^(${R}/finance-app/|src/ui/)` },
+    },
   ],
   options: {
     doNotFollow: { path: "node_modules" },

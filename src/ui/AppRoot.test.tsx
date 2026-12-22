@@ -2,7 +2,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { createApp } from "../app/create-app";
+import { createApp } from "../packages/finance-app";
 import { useTestDatabase } from "../test/test-db";
 import { AppRoot } from "./AppRoot";
 

@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { AppError } from "../app/errors";
-import type { App, User } from "../app/types";
+import { AppError, type App, type User } from "../packages/finance-app";
 
 type AuthMode = "login" | "register";
 
