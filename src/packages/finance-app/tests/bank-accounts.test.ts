@@ -294,7 +294,7 @@ describe("Contas Bancárias: archiving and reactivation", () => {
   });
 });
 
-describe("Contas Bancárias: permanent deletion of empty accounts", () => {
+describe("Contas Bancárias: permanent deletion of empty Contas Bancárias", () => {
   it("permanently deletes an active or archived empty Conta Bancária and rejects nonexistent or unauthenticated deletes", async () => {
     const { app } = await createAuthenticatedApp();
 

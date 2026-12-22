@@ -6,6 +6,12 @@ import { UserAreaPanel } from "./UserAreaPanel";
 
 type ShellSection = "overview" | "bank-accounts" | "user-area";
 
+const NAV_SECTIONS: readonly { readonly id: ShellSection; readonly label: string }[] = [
+  { id: "overview", label: "Início" },
+  { id: "bank-accounts", label: "Contas Bancárias" },
+  { id: "user-area", label: "Área do Usuário" },
+];
+
 interface AuthenticatedShellProps {
   readonly app: App;
   readonly user: User;
@@ -67,44 +73,21 @@ export function AuthenticatedShell({
         </div>
 
         <nav className="shell-nav" aria-label="Navegação principal">
-          <button
-            type="button"
-            className={
-              activeSection === "overview"
-                ? "nav-button nav-button--active"
-                : "nav-button"
-            }
-            aria-current={activeSection === "overview" ? "page" : undefined}
-            onClick={() => setActiveSection("overview")}
-          >
-            Início
-          </button>
-          <button
-            type="button"
-            className={
-              activeSection === "bank-accounts"
-                ? "nav-button nav-button--active"
-                : "nav-button"
-            }
-            aria-current={
-              activeSection === "bank-accounts" ? "page" : undefined
-            }
-            onClick={() => setActiveSection("bank-accounts")}
-          >
-            Contas Bancárias
-          </button>
-          <button
-            type="button"
-            className={
-              activeSection === "user-area"
-                ? "nav-button nav-button--active"
-                : "nav-button"
-            }
-            aria-current={activeSection === "user-area" ? "page" : undefined}
-            onClick={() => setActiveSection("user-area")}
-          >
-            Área do Usuário
-          </button>
+          {NAV_SECTIONS.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              className={
+                activeSection === section.id
+                  ? "nav-button nav-button--active"
+                  : "nav-button"
+              }
+              aria-current={activeSection === section.id ? "page" : undefined}
+              onClick={() => setActiveSection(section.id)}
+            >
+              {section.label}
+            </button>
+          ))}
         </nav>
 
         <div className="shell-user">

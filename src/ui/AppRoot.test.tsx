@@ -435,7 +435,7 @@ describe("Contas Bancárias UI", () => {
     expect(screen.getByText("R$ 2.345,67")).toBeInTheDocument();
   });
 
-  it("archives a Conta Bancária, toggles to archived view, reactivates it, and permanently deletes an empty account", async () => {
+  it("archives a Conta Bancária, toggles to archived view, reactivates it, and permanently deletes an empty Conta Bancária", async () => {
     const { app, user } = await setupUiTest();
 
     await app.auth.register({

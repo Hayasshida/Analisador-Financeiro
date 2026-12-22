@@ -125,6 +125,10 @@ function validateBankAccountFields(input: {
   };
 }
 
+function bankAccountNotFoundError(): AppError {
+  return new AppError("NOT_FOUND", "Conta Bancária não encontrada.");
+}
+
 export function createBankAccountService(
   db: SqlExecutor,
   requireCurrentUser: () => User,
@@ -141,6 +145,22 @@ export function createBankAccountService(
     );
     const row = rows[0];
     return row ? mapBankAccountRow(row) : null;
+  }
+
+  async function assertAffectedAndReload(
+    rowsAffected: number,
+    userId: string,
+    id: string,
+  ): Promise<BankAccount> {
+    if (rowsAffected === 0) {
+      throw bankAccountNotFoundError();
+    }
+
+    const account = await findByIdForUser(userId, id);
+    if (!account) {
+      throw bankAccountNotFoundError();
+    }
+    return account;
   }
 
   return {
@@ -230,15 +250,7 @@ export function createBankAccountService(
         ],
       );
 
-      if (result.rowsAffected === 0) {
-        throw new AppError("NOT_FOUND", "Conta Bancária não encontrada.");
-      }
-
-      const updated = await findByIdForUser(user.id, id);
-      if (!updated) {
-        throw new AppError("NOT_FOUND", "Conta Bancária não encontrada.");
-      }
-      return updated;
+      return assertAffectedAndReload(result.rowsAffected, user.id, id);
     },
 
     async archive(id: string): Promise<BankAccount> {
@@ -252,15 +264,7 @@ export function createBankAccountService(
         [now, id, user.id],
       );
 
-      if (result.rowsAffected === 0) {
-        throw new AppError("NOT_FOUND", "Conta Bancária não encontrada.");
-      }
-
-      const archived = await findByIdForUser(user.id, id);
-      if (!archived) {
-        throw new AppError("NOT_FOUND", "Conta Bancária não encontrada.");
-      }
-      return archived;
+      return assertAffectedAndReload(result.rowsAffected, user.id, id);
     },
 
     async reactivate(id: string): Promise<BankAccount> {
@@ -273,15 +277,7 @@ export function createBankAccountService(
         [id, user.id],
       );
 
-      if (result.rowsAffected === 0) {
-        throw new AppError("NOT_FOUND", "Conta Bancária não encontrada.");
-      }
-
-      const reactivated = await findByIdForUser(user.id, id);
-      if (!reactivated) {
-        throw new AppError("NOT_FOUND", "Conta Bancária não encontrada.");
-      }
-      return reactivated;
+      return assertAffectedAndReload(result.rowsAffected, user.id, id);
     },
 
     async delete(id: string): Promise<void> {
@@ -294,7 +290,7 @@ export function createBankAccountService(
       );
 
       if (result.rowsAffected === 0) {
-        throw new AppError("NOT_FOUND", "Conta Bancária não encontrada.");
+        throw bankAccountNotFoundError();
       }
     },
   };
