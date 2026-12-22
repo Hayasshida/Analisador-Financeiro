@@ -16,4 +16,4 @@ Judgement-call standards for `/code-review`. Mechanical rules live in `tsconfig.
 
 ## Testing seam discipline
 
-- Test behaviour through public package entry points against real in-memory SQLite (`useTestDatabase()`), and mount real React screens against `createApp(db)`. Avoid mocking internal modules or querying private helpers directly.
+- Test observable behaviour against real in-memory SQLite (`useTestDatabase()`) and mount real React screens against `createApp(db)`. Avoid mocking internal modules or asserting on private implementation details.

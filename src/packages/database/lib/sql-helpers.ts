@@ -15,18 +15,26 @@ export function normalizeSqlParams(
 
 export function isUniqueConstraintError(
   error: unknown,
-  column?: string,
+  constraintTarget?: string,
 ): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  if (!/UNIQUE constraint failed/i.test(message)) {
-    return false;
+  const match = /UNIQUE constraint failed:\s*([^\r\n]+)/i.exec(message);
+  if (!match) {
+    return /UNIQUE constraint failed/i.test(message) && !constraintTarget;
   }
-  if (!column) {
+  if (!constraintTarget) {
     return true;
   }
-  const escapedColumn = column.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`UNIQUE constraint failed:\\s*${escapedColumn}\\b`, "i").test(
-    message,
+
+  const normalizedTarget = constraintTarget.trim().toLowerCase();
+  const columns = match[1]!
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+
+  return (
+    columns.join(", ") === normalizedTarget ||
+    columns.includes(normalizedTarget)
   );
 }
 
