@@ -6,7 +6,7 @@ Respond to the user in pt-BR.
 
 ## Workspace
 
-List repository files with `git ls-files` so `src-tauri/target` and `node_modules` are skipped on PowerShell 5.1.
+List repository files with `git ls-files -- ':!.agents'` so `src-tauri/target`, `node_modules`, and skill files are skipped on PowerShell 5.1.
 
 ## Agent skills
 

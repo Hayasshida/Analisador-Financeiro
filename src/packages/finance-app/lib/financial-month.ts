@@ -4,8 +4,8 @@ import type { FinancialMonthWindow } from "./types";
 const REFERENCE_MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const ISO_DATE_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
-export const MIN_FINANCIAL_MONTH_START_DAY = 1;
-export const MAX_FINANCIAL_MONTH_START_DAY = 28;
+const MIN_FINANCIAL_MONTH_START_DAY = 1;
+const MAX_FINANCIAL_MONTH_START_DAY = 28;
 
 function parseIsoDateParts(isoDate: string): {
   readonly year: number;

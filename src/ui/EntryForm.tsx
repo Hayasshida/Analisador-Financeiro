@@ -6,7 +6,7 @@ import type {
   Person,
 } from "../packages/finance-app";
 
-export type EntryDirection = "expense" | "income";
+type EntryDirection = "expense" | "income";
 
 export interface EntryFormValues {
   readonly direction: EntryDirection;
