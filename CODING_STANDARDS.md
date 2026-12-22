@@ -18,4 +18,5 @@ Judgement-call standards for `/code-review`. Mechanical rules live in `tsconfig.
 ## Testing seam discipline
 
 - Test observable behaviour against real in-memory SQLite (`useTestDatabase()`) and mount real React screens against `createApp(db)`. Avoid mocking internal modules or asserting on private implementation details.
+- Keep feature UI tests in per-screen files (`src/ui/<Feature>.test.tsx`) sharing `src/test/ui-helpers.tsx` while still mounting `<AppRoot app={app} />`, so single-file TDD runs stay fast.
 - Because `src/main.tsx` initializes SQLite through the Tauri IPC runtime (`@tauri-apps/plugin-sql`), plain `npm run dev` in a browser will show the Tauri boot error; use `npm run tauri dev` for manual visual checks and S-tier PR screenshots on UI-heavy tickets (e.g. Dashboard).

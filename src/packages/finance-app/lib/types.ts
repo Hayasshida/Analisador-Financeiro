@@ -44,6 +44,47 @@ export interface FinancialMonthWindow {
   readonly endDate: string;
 }
 
+export const BANK_ACCOUNT_TYPES = [
+  "checking",
+  "savings",
+  "credit_card",
+  "wallet",
+] as const;
+
+export type BankAccountType = (typeof BANK_ACCOUNT_TYPES)[number];
+
+export type BankAccountListStatus = "active" | "archived" | "all";
+
+export interface BankAccount {
+  readonly id: string;
+  readonly userId: string;
+  readonly name: string;
+  readonly institution: string | null;
+  readonly accountType: BankAccountType;
+  readonly initialBalanceCents: number;
+  readonly currentBalanceCents: number;
+  readonly archivedAt: string | null;
+  readonly createdAt: string;
+}
+
+export interface ListBankAccountsOptions {
+  readonly status?: BankAccountListStatus;
+}
+
+export interface CreateBankAccountInput {
+  readonly name: string;
+  readonly institution?: string | null;
+  readonly accountType: BankAccountType;
+  readonly initialBalanceCents?: number;
+}
+
+export interface UpdateBankAccountInput {
+  readonly name: string;
+  readonly institution?: string | null;
+  readonly accountType: BankAccountType;
+  readonly initialBalanceCents: number;
+}
+
 export interface App {
   readonly auth: {
     register(input: RegisterUserInput): Promise<User>;
@@ -58,5 +99,13 @@ export interface App {
   };
   readonly categories: {
     list(): Promise<Category[]>;
+  };
+  readonly bankAccounts: {
+    list(options?: ListBankAccountsOptions): Promise<BankAccount[]>;
+    create(input: CreateBankAccountInput): Promise<BankAccount>;
+    update(id: string, input: UpdateBankAccountInput): Promise<BankAccount>;
+    archive(id: string): Promise<BankAccount>;
+    reactivate(id: string): Promise<BankAccount>;
+    delete(id: string): Promise<void>;
   };
 }

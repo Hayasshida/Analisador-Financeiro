@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Issues and specs are tracked in GitHub Issues (`Hayasshida/Analisador-Financeiro`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues and specs are tracked in GitHub Issues (`Hayasshida/Analisador-Financeiro`) via the `gh` CLI. Read `docs/agents/issue-tracker.md` before running `gh` commands (PowerShell 5.1 / non-TTY flags).
 
 ### Triage labels
 

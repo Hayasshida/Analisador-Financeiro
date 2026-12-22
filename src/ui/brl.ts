@@ -24,50 +24,44 @@ export function formatCentsAsBrl(cents: number): string {
   return `R$ ${formatCentsForInput(cents)}`;
 }
 
-export function parseOptionalNonNegativeBrlCents(raw: string): ParseBrlResult {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return { ok: true, value: null };
-  }
-
-  const withoutPrefix = trimmed.replace(/^R\$\s*/i, "").trim();
-  if (!withoutPrefix || withoutPrefix.startsWith("-")) {
-    return { ok: false };
+function parseUnsignedBrlMagnitude(raw: string): number | null {
+  if (!raw || raw.startsWith("-") || raw.startsWith("+")) {
+    return null;
   }
 
   let integerDigits: string;
   let decimalDigits: string;
 
-  if (withoutPrefix.includes(",")) {
-    const parts = withoutPrefix.split(",");
+  if (raw.includes(",")) {
+    const parts = raw.split(",");
     if (parts.length !== 2) {
-      return { ok: false };
+      return null;
     }
     const [rawInt = "", rawDec = ""] = parts;
     if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(rawInt)) {
-      return { ok: false };
+      return null;
     }
     if (!/^\d{1,2}$/.test(rawDec)) {
-      return { ok: false };
+      return null;
     }
     integerDigits = rawInt.replace(/\./g, "");
     decimalDigits = rawDec.padEnd(2, "0");
-  } else if (withoutPrefix.includes(".")) {
-    if (/^\d+\.\d{1,2}$/.test(withoutPrefix)) {
-      const [rawInt = "", rawDec = ""] = withoutPrefix.split(".");
+  } else if (raw.includes(".")) {
+    if (/^\d+\.\d{1,2}$/.test(raw)) {
+      const [rawInt = "", rawDec = ""] = raw.split(".");
       integerDigits = rawInt;
       decimalDigits = rawDec.padEnd(2, "0");
-    } else if (/^\d{1,3}(?:\.\d{3})+$/.test(withoutPrefix)) {
-      integerDigits = withoutPrefix.replace(/\./g, "");
+    } else if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) {
+      integerDigits = raw.replace(/\./g, "");
       decimalDigits = "00";
     } else {
-      return { ok: false };
+      return null;
     }
-  } else if (/^\d+$/.test(withoutPrefix)) {
-    integerDigits = withoutPrefix;
+  } else if (/^\d+$/.test(raw)) {
+    integerDigits = raw;
     decimalDigits = "00";
   } else {
-    return { ok: false };
+    return null;
   }
 
   const reais = Number.parseInt(integerDigits, 10);
@@ -75,8 +69,57 @@ export function parseOptionalNonNegativeBrlCents(raw: string): ParseBrlResult {
   const totalCents = reais * 100 + centavos;
 
   if (!Number.isSafeInteger(totalCents) || totalCents < 0) {
+    return null;
+  }
+
+  return totalCents;
+}
+
+export function parseOptionalNonNegativeBrlCents(raw: string): ParseBrlResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: null };
+  }
+
+  const withoutPrefix = trimmed.replace(/^R\$\s*/i, "").trim();
+  const totalCents = parseUnsignedBrlMagnitude(withoutPrefix);
+  if (totalCents === null) {
     return { ok: false };
   }
 
   return { ok: true, value: totalCents };
+}
+
+export function parseOptionalSignedBrlCents(raw: string): ParseBrlResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: null };
+  }
+
+  let isNegative = false;
+  let rest = trimmed;
+
+  if (rest.startsWith("-")) {
+    isNegative = true;
+    rest = rest.slice(1).trim();
+  }
+
+  rest = rest.replace(/^R\$\s*/i, "").trim();
+
+  if (!isNegative && rest.startsWith("-")) {
+    isNegative = true;
+    rest = rest.slice(1).trim();
+  }
+
+  const totalCents = parseUnsignedBrlMagnitude(rest);
+  if (totalCents === null) {
+    return { ok: false };
+  }
+
+  const signedCents = isNegative && totalCents > 0 ? -totalCents : totalCents;
+  if (!Number.isSafeInteger(signedCents)) {
+    return { ok: false };
+  }
+
+  return { ok: true, value: signedCents };
 }

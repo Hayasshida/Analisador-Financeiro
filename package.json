@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "lint:boundaries": "depcruise src",
-    "check": "npm run typecheck && npm run lint:boundaries",
+    "lint:hooks": "biome lint src",
+    "check": "npm run typecheck && npm run lint:boundaries && npm run lint:hooks",
     "test": "vitest run",
     "test:watch": "vitest",
     "tauri": "tauri"
@@ -20,6 +21,7 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@tauri-apps/cli": "^2.5.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
