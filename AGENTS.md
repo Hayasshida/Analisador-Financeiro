@@ -13,3 +13,7 @@ Uses the five canonical triage labels (`needs-triage`, `needs-info`, `ready-for-
 ### Domain docs
 
 Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
+
+### Deep-module packages
+
+Packages are deep modules: see [src/packages/README.md](./src/packages/README.md) before adding or importing one.

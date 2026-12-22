@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "lint:boundaries": "depcruise src",
+    "check": "npm run typecheck && npm run lint:boundaries",
     "test": "vitest run",
     "test:watch": "vitest",
     "tauri": "tauri"
@@ -26,6 +28,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.4.1",
+    "dependency-cruiser": "^18.9.1",
     "jsdom": "^26.1.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
