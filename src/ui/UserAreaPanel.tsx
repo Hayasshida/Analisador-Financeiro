@@ -5,24 +5,13 @@ import {
   type User,
 } from "../packages/finance-app";
 import { formatCentsForInput, parseOptionalNonNegativeBrlCents } from "./brl";
+import { formatIsoDatePtBr, getCurrentReferenceMonth } from "./dates";
 import { getErrorMessage } from "./error-message";
 
 interface UserAreaPanelProps {
   readonly app: App;
   readonly user: User;
   readonly onUserUpdated: (user: User) => void;
-}
-
-function getCurrentReferenceMonth(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
-}
-
-function formatIsoDatePtBr(isoDate: string): string {
-  const [year, month, day] = isoDate.split("-");
-  return `${day}/${month}/${year}`;
 }
 
 function parseIntegerInput(raw: string): number {

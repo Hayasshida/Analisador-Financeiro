@@ -344,4 +344,83 @@ describe("Pessoas e Categorias UI", () => {
       within(categoriesSection).queryByText("Categoria Secreta da Ana"),
     ).not.toBeInTheDocument();
   });
+
+  it("shows exact linked Lançamentos count before deleting a Pessoa or Categoria and preserves unlinked Lançamentos after confirmation", async () => {
+    const { app, user } = await setupUiTest(createTestDb);
+
+    await app.auth.register({
+      name: "Ana Silva",
+      username: "ana",
+      password: "senha-forte-123",
+    });
+
+    await loginViaUi(user, "ana", "senha-forte-123");
+    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    const account = await app.bankAccounts.create({
+      name: "Conta Principal",
+      accountType: "checking",
+    });
+    const maria = await app.people.create({ name: "Maria" });
+    const viagem = await app.categories.create({ name: "Viagem" });
+
+    await app.entries.create({
+      bankAccountId: account.id,
+      amountCents: -40_000,
+      occurredOn: "2026-03-10",
+      description: "Passagem aérea",
+      personId: maria.id,
+      categoryId: viagem.id,
+    });
+    await app.entries.create({
+      bankAccountId: account.id,
+      amountCents: -15_000,
+      occurredOn: "2026-03-12",
+      description: "Hotel",
+      personId: maria.id,
+      categoryId: viagem.id,
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: /^pessoas e categorias$/i }),
+    );
+
+    const peopleSection = await screen.findByRole("region", {
+      name: /^pessoas$/i,
+    });
+    const mariaCard = (
+      await within(peopleSection).findByText("Maria")
+    ).closest("li")!;
+    await user.click(
+      within(mariaCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      await within(mariaCard).findByText(/2 lançamentos e 0 metas/i),
+    ).toBeInTheDocument();
+    await user.click(
+      within(mariaCard).getByRole("button", { name: /confirmar exclusão/i }),
+    );
+    await within(peopleSection).findByRole("status");
+
+    const categoriesSection = screen.getByRole("region", {
+      name: /^categorias$/i,
+    });
+    const viagemCard = within(categoriesSection)
+      .getByText("Viagem")
+      .closest("li")!;
+    await user.click(
+      within(viagemCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      await within(viagemCard).findByText(/2 lançamentos e 0 metas/i),
+    ).toBeInTheDocument();
+    await user.click(
+      within(viagemCard).getByRole("button", { name: /confirmar exclusão/i }),
+    );
+    await within(categoriesSection).findByRole("status");
+
+    // Both Lançamentos remain preserved with null personId and categoryId
+    const preserved = await app.entries.list();
+    expect(preserved).toHaveLength(2);
+    expect(preserved.every((e) => e.personId === null && e.categoryId === null)).toBe(true);
+  });
 });

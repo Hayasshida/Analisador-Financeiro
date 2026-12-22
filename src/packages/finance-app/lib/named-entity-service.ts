@@ -19,6 +19,7 @@ interface NamedEntityRow {
 export interface NamedEntityServiceConfig {
   readonly table: "people" | "categories";
   readonly uniqueConstraintTarget: "people.name" | "categories.name";
+  readonly entryForeignKeyColumn: "person_id" | "category_id";
   readonly messages: {
     readonly requiredName: string;
     readonly alreadyExists: string;
@@ -67,7 +68,8 @@ export function createNamedEntityService(
   requireCurrentUser: () => User,
   config: NamedEntityServiceConfig,
 ): NamedEntityService<NamedEntityRecord> {
-  const { table, uniqueConstraintTarget, messages } = config;
+  const { table, uniqueConstraintTarget, entryForeignKeyColumn, messages } =
+    config;
 
   function normalizeName(rawName: string): string {
     const name = rawName.trim();
@@ -207,9 +209,16 @@ export function createNamedEntityService(
         throw notFoundError();
       }
 
-      // Entries and goals tables are added in tickets #6 and #8 respectively.
+      const entryCountRows = await db.select<{ count: number }>(
+        `SELECT COUNT(*) AS count
+         FROM entries
+         WHERE user_id = $1 AND ${entryForeignKeyColumn} = $2`,
+        [user.id, id],
+      );
+
+      // Goals table is added in ticket #8.
       return {
-        entriesCount: 0,
+        entriesCount: Number(entryCountRows[0]?.count ?? 0),
         goalsCount: 0,
       };
     },

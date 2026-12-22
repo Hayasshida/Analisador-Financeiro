@@ -4,4 +4,7 @@ export type {
   SqlExecutor,
   SqlParam,
 } from "./lib/sql-executor";
-export { isUniqueConstraintError } from "./lib/sql-helpers";
+export {
+  isForeignKeyConstraintError,
+  isUniqueConstraintError,
+} from "./lib/sql-helpers";

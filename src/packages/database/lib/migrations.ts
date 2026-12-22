@@ -65,6 +65,33 @@ const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX IF NOT EXISTS idx_people_user_id ON people (user_id)`,
     ],
   },
+  {
+    version: 4,
+    name: "004_entries",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS entries (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        bank_account_id TEXT NOT NULL REFERENCES bank_accounts(id) ON DELETE RESTRICT,
+        person_id TEXT REFERENCES people(id) ON DELETE SET NULL,
+        category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+        amount_cents INTEGER NOT NULL CHECK (amount_cents != 0),
+        occurred_on TEXT NOT NULL,
+        description TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('ofx', 'manual')),
+        import_key TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_entries_user_occurred_on ON entries (user_id, occurred_on)`,
+      `CREATE INDEX IF NOT EXISTS idx_entries_bank_account_id ON entries (bank_account_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_entries_person_id ON entries (person_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_entries_category_id ON entries (category_id)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_entries_bank_account_import_key
+        ON entries (bank_account_id, import_key)
+        WHERE import_key IS NOT NULL`,
+    ],
+  },
 ];
 
 export async function runMigrations(db: SqlExecutor): Promise<void> {

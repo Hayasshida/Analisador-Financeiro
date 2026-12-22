@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { useTestDatabase } from "../../../test/test-db";
 import {
+  isForeignKeyConstraintError,
   isUniqueConstraintError,
   runMigrations,
   type SqlExecutor,
@@ -230,5 +231,206 @@ describe("In-memory SQLite executor and initial migrations", () => {
       ),
     ).toBe(false);
     expect(isUniqueConstraintError(new Error("database is locked"))).toBe(false);
+  });
+
+  it("creates entries table enforcing RESTRICT on bank_accounts, SET NULL on people/categories, source check, and conditional import_key uniqueness", async () => {
+    const db = createTestDb();
+    await runMigrations(db);
+
+    await insertUser(db, "user-1", "ana");
+    await db.execute(
+      `INSERT INTO bank_accounts (id, user_id, name, account_type, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      ["acc-1", "user-1", "Conta 1", "checking", "2026-01-01T00:00:00.000Z"],
+    );
+    await db.execute(
+      `INSERT INTO bank_accounts (id, user_id, name, account_type, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      ["acc-2", "user-1", "Conta 2", "savings", "2026-01-01T00:00:00.000Z"],
+    );
+    await db.execute(
+      `INSERT INTO people (id, user_id, name, created_at)
+       VALUES ($1, $2, $3, $4)`,
+      ["person-1", "user-1", "Maria", "2026-01-01T00:00:00.000Z"],
+    );
+    await db.execute(
+      `INSERT INTO categories (id, user_id, name, created_at)
+       VALUES ($1, $2, $3, $4)`,
+      ["cat-1", "user-1", "Alimentação", "2026-01-01T00:00:00.000Z"],
+    );
+
+    // Multiple manual entries with NULL import_key are allowed on the same bank account
+    await db.execute(
+      `INSERT INTO entries (
+        id, user_id, bank_account_id, person_id, category_id,
+        amount_cents, occurred_on, description, source, import_key,
+        created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        "entry-1",
+        "user-1",
+        "acc-1",
+        "person-1",
+        "cat-1",
+        -5000,
+        "2026-03-10",
+        "Almoço",
+        "manual",
+        null,
+        "2026-03-10T12:00:00.000Z",
+        "2026-03-10T12:00:00.000Z",
+      ],
+    );
+    await db.execute(
+      `INSERT INTO entries (
+        id, user_id, bank_account_id, person_id, category_id,
+        amount_cents, occurred_on, description, source, import_key,
+        created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        "entry-2",
+        "user-1",
+        "acc-1",
+        null,
+        null,
+        15000,
+        "2026-03-11",
+        "Reembolso",
+        "manual",
+        null,
+        "2026-03-11T12:00:00.000Z",
+        "2026-03-11T12:00:00.000Z",
+      ],
+    );
+
+    // Non-null import_key is unique per bank_account_id, but allowed on a different bank_account_id
+    await db.execute(
+      `INSERT INTO entries (
+        id, user_id, bank_account_id, person_id, category_id,
+        amount_cents, occurred_on, description, source, import_key,
+        created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        "entry-ofx-1",
+        "user-1",
+        "acc-1",
+        null,
+        null,
+        -2500,
+        "2026-03-12",
+        "Mercado",
+        "ofx",
+        "fitid:1001",
+        "2026-03-12T12:00:00.000Z",
+        "2026-03-12T12:00:00.000Z",
+      ],
+    );
+    await db.execute(
+      `INSERT INTO entries (
+        id, user_id, bank_account_id, person_id, category_id,
+        amount_cents, occurred_on, description, source, import_key,
+        created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        "entry-ofx-2",
+        "user-1",
+        "acc-2",
+        null,
+        null,
+        -2500,
+        "2026-03-12",
+        "Mercado",
+        "ofx",
+        "fitid:1001",
+        "2026-03-12T12:00:00.000Z",
+        "2026-03-12T12:00:00.000Z",
+      ],
+    );
+    await expect(
+      db.execute(
+        `INSERT INTO entries (
+          id, user_id, bank_account_id, person_id, category_id,
+          amount_cents, occurred_on, description, source, import_key,
+          created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [
+          "entry-ofx-dup",
+          "user-1",
+          "acc-1",
+          null,
+          null,
+          -2500,
+          "2026-03-12",
+          "Duplicado",
+          "ofx",
+          "fitid:1001",
+          "2026-03-12T12:00:00.000Z",
+          "2026-03-12T12:00:00.000Z",
+        ],
+      ),
+    ).rejects.toThrow();
+
+    // Invalid source rejected
+    await expect(
+      db.execute(
+        `INSERT INTO entries (
+          id, user_id, bank_account_id, person_id, category_id,
+          amount_cents, occurred_on, description, source, import_key,
+          created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [
+          "entry-bad-source",
+          "user-1",
+          "acc-1",
+          null,
+          null,
+          100,
+          "2026-03-12",
+          "CSV",
+          "csv",
+          null,
+          "2026-03-12T12:00:00.000Z",
+          "2026-03-12T12:00:00.000Z",
+        ],
+      ),
+    ).rejects.toThrow();
+
+    // Deleting a bank_account with entries is blocked by ON DELETE RESTRICT
+    let deleteAccountError: unknown = null;
+    try {
+      await db.execute("DELETE FROM bank_accounts WHERE id = $1", ["acc-1"]);
+    } catch (error) {
+      deleteAccountError = error;
+    }
+    expect(deleteAccountError).not.toBeNull();
+    expect(isForeignKeyConstraintError(deleteAccountError)).toBe(true);
+
+    // Deleting a person or category sets person_id / category_id to NULL preserving the entry
+    await db.execute("DELETE FROM people WHERE id = $1", ["person-1"]);
+    await db.execute("DELETE FROM categories WHERE id = $1", ["cat-1"]);
+    const preserved = await db.select<{
+      id: string;
+      person_id: string | null;
+      category_id: string | null;
+    }>("SELECT id, person_id, category_id FROM entries WHERE id = $1", [
+      "entry-1",
+    ]);
+    expect(preserved).toEqual([
+      { id: "entry-1", person_id: null, category_id: null },
+    ]);
+  });
+
+  it("detects SQLite foreign key constraint errors from Error objects and Tauri IPC strings", () => {
+    expect(
+      isForeignKeyConstraintError(new Error("FOREIGN KEY constraint failed")),
+    ).toBe(true);
+    expect(
+      isForeignKeyConstraintError(
+        "error returned from database: (code: 787) FOREIGN KEY constraint failed",
+      ),
+    ).toBe(true);
+    expect(
+      isForeignKeyConstraintError(new Error("UNIQUE constraint failed: a.b")),
+    ).toBe(false);
   });
 });

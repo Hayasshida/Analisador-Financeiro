@@ -378,4 +378,91 @@ describe("Categorias: creation, editing, delete impact, deletion, and isolation"
     expect(anaCategories.map((c) => c.id)).toContain(anaCustom.id);
     expect(anaCategories.map((c) => c.id)).toContain(anaSeeded.id);
   });
+
+  it("reports exact linked Lançamentos count in delete impact and unlinks (SET NULL) without deleting Lançamentos", async () => {
+    const { app } = await createAuthenticatedApp();
+
+    const account = await app.bankAccounts.create({
+      name: "Conta Principal",
+      accountType: "checking",
+    });
+    const maria = await app.people.create({ name: "Maria" });
+    const joao = await app.people.create({ name: "João" });
+    const alimentacao = (await app.categories.list()).find(
+      (c) => c.name === "Alimentação",
+    )!;
+    const lazer = (await app.categories.list()).find((c) => c.name === "Lazer")!;
+
+    const e1 = await app.entries.create({
+      bankAccountId: account.id,
+      amountCents: -5_000,
+      occurredOn: "2026-03-10",
+      description: "Mercado",
+      personId: maria.id,
+      categoryId: alimentacao.id,
+    });
+    const e2 = await app.entries.create({
+      bankAccountId: account.id,
+      amountCents: -3_000,
+      occurredOn: "2026-03-12",
+      description: "Padaria",
+      personId: maria.id,
+      categoryId: alimentacao.id,
+    });
+    const e3 = await app.entries.create({
+      bankAccountId: account.id,
+      amountCents: -2_000,
+      occurredOn: "2026-03-14",
+      description: "Cinema",
+      personId: joao.id,
+      categoryId: lazer.id,
+    });
+
+    expect(await app.people.getDeleteImpact(maria.id)).toEqual({
+      entriesCount: 2,
+      goalsCount: 0,
+    });
+    expect(await app.people.getDeleteImpact(joao.id)).toEqual({
+      entriesCount: 1,
+      goalsCount: 0,
+    });
+    expect(await app.categories.getDeleteImpact(alimentacao.id)).toEqual({
+      entriesCount: 2,
+      goalsCount: 0,
+    });
+
+    // Deleting Maria sets personId = null on e1 & e2 while preserving e3 and all entries
+    await app.people.delete(maria.id);
+    const afterDeletePerson = await app.entries.list();
+    expect(afterDeletePerson).toHaveLength(3);
+    expect(afterDeletePerson.find((e) => e.id === e1.id)).toMatchObject({
+      personId: null,
+      categoryId: alimentacao.id,
+    });
+    expect(afterDeletePerson.find((e) => e.id === e2.id)).toMatchObject({
+      personId: null,
+      categoryId: alimentacao.id,
+    });
+    expect(afterDeletePerson.find((e) => e.id === e3.id)).toMatchObject({
+      personId: joao.id,
+      categoryId: lazer.id,
+    });
+
+    // Deleting Alimentação sets categoryId = null on e1 & e2 while preserving all entries
+    await app.categories.delete(alimentacao.id);
+    const afterDeleteCategory = await app.entries.list();
+    expect(afterDeleteCategory).toHaveLength(3);
+    expect(afterDeleteCategory.find((e) => e.id === e1.id)).toMatchObject({
+      personId: null,
+      categoryId: null,
+    });
+    expect(afterDeleteCategory.find((e) => e.id === e2.id)).toMatchObject({
+      personId: null,
+      categoryId: null,
+    });
+    expect(afterDeleteCategory.find((e) => e.id === e3.id)).toMatchObject({
+      personId: joao.id,
+      categoryId: lazer.id,
+    });
+  });
 });

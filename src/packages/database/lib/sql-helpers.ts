@@ -38,6 +38,11 @@ export function isUniqueConstraintError(
   );
 }
 
+export function isForeignKeyConstraintError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /FOREIGN KEY constraint failed/i.test(message);
+}
+
 export interface RawSqlOperations {
   executeRaw(
     sql: string,

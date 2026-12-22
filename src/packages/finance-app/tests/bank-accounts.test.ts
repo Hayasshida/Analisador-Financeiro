@@ -324,6 +324,88 @@ describe("Contas Bancárias: permanent deletion of empty Contas Bancárias", () 
       code: "UNAUTHENTICATED",
     });
   });
+
+  it("recalculates dynamic currentBalanceCents immediately on Lançamento create, edit, move, and delete, and blocks permanent deletion of a Conta Bancária with Lançamentos", async () => {
+    const { app } = await createAuthenticatedApp();
+
+    const accountA = await app.bankAccounts.create({
+      name: "Conta A",
+      accountType: "checking",
+      initialBalanceCents: 100_000,
+    });
+    const accountB = await app.bankAccounts.create({
+      name: "Conta B",
+      accountType: "savings",
+      initialBalanceCents: 50_000,
+    });
+
+    // Create income and expense on Account A: 1000.00 + 250.00 - 40.50 = 1209.50
+    const income = await app.entries.create({
+      bankAccountId: accountA.id,
+      amountCents: 25_000,
+      occurredOn: "2026-03-10",
+      description: "Freela",
+    });
+    const expense = await app.entries.create({
+      bankAccountId: accountA.id,
+      amountCents: -4_050,
+      occurredOn: "2026-03-11",
+      description: "Lanche",
+    });
+
+    const afterCreate = await app.bankAccounts.list();
+    expect(
+      afterCreate.find((a) => a.id === accountA.id)?.currentBalanceCents,
+    ).toBe(120_950);
+    expect(
+      afterCreate.find((a) => a.id === accountB.id)?.currentBalanceCents,
+    ).toBe(50_000);
+
+    // Updating initialBalanceCents preserves entries sum
+    const updatedInitial = await app.bankAccounts.update(accountA.id, {
+      name: "Conta A",
+      institution: null,
+      accountType: "checking",
+      initialBalanceCents: 200_000,
+    });
+    expect(updatedInitial.currentBalanceCents).toBe(220_950);
+
+    // Moving expense from Account A to Account B updates both balances
+    await app.entries.update(expense.id, {
+      bankAccountId: accountB.id,
+      amountCents: -10_000,
+      occurredOn: "2026-03-11",
+      description: "Lanche ajustado",
+    });
+
+    const afterMove = await app.bankAccounts.list();
+    expect(
+      afterMove.find((a) => a.id === accountA.id)?.currentBalanceCents,
+    ).toBe(225_000);
+    expect(
+      afterMove.find((a) => a.id === accountB.id)?.currentBalanceCents,
+    ).toBe(40_000);
+
+    // Permanent deletion of Account A is blocked with guidance to archive
+    await expect(app.bankAccounts.delete(accountA.id)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    await expect(app.bankAccounts.delete(accountA.id)).rejects.toThrow(
+      /arquiv/i,
+    );
+
+    // Deleting the entry recalculates Account A balance and unblocks permanent deletion
+    await app.entries.delete(income.id);
+    const afterDeleteEntry = await app.bankAccounts.list();
+    expect(
+      afterDeleteEntry.find((a) => a.id === accountA.id)?.currentBalanceCents,
+    ).toBe(200_000);
+
+    await app.bankAccounts.delete(accountA.id);
+    expect((await app.bankAccounts.list({ status: "all" })).map((a) => a.id)).toEqual([
+      accountB.id,
+    ]);
+  });
 });
 
 describe("Contas Bancárias: multi-user isolation", () => {
