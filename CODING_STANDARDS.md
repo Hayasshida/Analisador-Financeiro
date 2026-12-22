@@ -16,6 +16,12 @@ Judgement-call standards for `/code-review`. Mechanical rules live in `tsconfig.
 - Deduplicate app bootstrap initialization (`main.tsx`) behind a shared promise so React `<StrictMode>` double-mounts never race `runMigrations()`.
 - Scope every authenticated query, mutation, and delete by the active `user_id` inside SQL.
 
+## UI state & async reloads
+
+- Drive filtered lists from a single cancellation-safe `useEffect` (guarded by an `active` flag and a `reloadTick` counter) rather than setting list state directly inside mutation handlers with closed-over filter values.
+- Sync or reset any open edit form whenever an inline action or delete modifies the item currently being edited.
+- Render full-list loading placeholders only before the first load completes (`!hasLoaded`), keeping the list mounted while filters change.
+
 ## Testing seam discipline
 
 - Test observable behaviour against real in-memory SQLite (`useTestDatabase()`) and mount real React screens against `createApp(db)`. Avoid mocking internal modules or asserting on private implementation details.

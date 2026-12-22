@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "lint:boundaries": "depcruise src",
     "lint:hooks": "biome lint src",
-    "check": "npm run typecheck && npm run lint:boundaries && npm run lint:hooks",
+    "lint:unused": "knip",
+    "check": "npm run typecheck && npm run lint:boundaries && npm run lint:hooks && npm run lint:unused",
     "test": "vitest run",
     "test:watch": "vitest",
     "tauri": "tauri"
@@ -32,6 +33,7 @@
     "@vitejs/plugin-react": "^4.4.1",
     "dependency-cruiser": "^18.9.1",
     "jsdom": "^26.1.0",
+    "knip": "^6.57.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^3.1.4"

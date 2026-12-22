@@ -1,4 +1,7 @@
-import type { SqlExecutor } from "../../database";
+import {
+  isForeignKeyConstraintError,
+  type SqlExecutor,
+} from "../../database";
 import { AppError } from "./errors";
 import { compareByNamePtBr } from "./named-entity-service";
 import {
@@ -33,7 +36,13 @@ const BANK_ACCOUNT_SELECT_COLUMNS = `
   institution,
   account_type,
   initial_balance_cents,
-  0 AS entries_total_cents,
+  COALESCE(
+    (SELECT SUM(entries.amount_cents)
+     FROM entries
+     WHERE entries.bank_account_id = bank_accounts.id
+       AND entries.user_id = bank_accounts.user_id),
+    0
+  ) AS entries_total_cents,
   archived_at,
   created_at
 `;
@@ -272,14 +281,24 @@ export function createBankAccountService(
     async delete(id: string): Promise<void> {
       const user = requireCurrentUser();
 
-      const result = await db.execute(
-        `DELETE FROM bank_accounts
-         WHERE id = $1 AND user_id = $2`,
-        [id, user.id],
-      );
+      try {
+        const result = await db.execute(
+          `DELETE FROM bank_accounts
+           WHERE id = $1 AND user_id = $2`,
+          [id, user.id],
+        );
 
-      if (result.rowsAffected === 0) {
-        throw bankAccountNotFoundError();
+        if (result.rowsAffected === 0) {
+          throw bankAccountNotFoundError();
+        }
+      } catch (error) {
+        if (isForeignKeyConstraintError(error)) {
+          throw new AppError(
+            "CONFLICT",
+            "Esta Conta Bancária possui Lançamentos vinculados e não pode ser excluída definitivamente. Arquive a Conta Bancária para tirá-la do uso diário preservando o histórico.",
+          );
+        }
+        throw error;
       }
     },
   };

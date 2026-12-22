@@ -113,6 +113,61 @@ export interface UpdateBankAccountInput {
   readonly initialBalanceCents: number;
 }
 
+export type EntrySource = "manual" | "ofx";
+
+export type EntryClassificationFilter =
+  | "all"
+  | "pending"
+  | "missing_person"
+  | "missing_category";
+
+export interface Entry {
+  readonly id: string;
+  readonly userId: string;
+  readonly bankAccountId: string;
+  readonly personId: string | null;
+  readonly categoryId: string | null;
+  readonly amountCents: number;
+  readonly occurredOn: string;
+  readonly description: string;
+  readonly source: EntrySource;
+  readonly importKey: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface CreateEntryInput {
+  readonly bankAccountId: string;
+  readonly amountCents: number;
+  readonly occurredOn: string;
+  readonly description: string;
+  readonly personId?: string | null;
+  readonly categoryId?: string | null;
+}
+
+export interface UpdateEntryInput {
+  readonly bankAccountId: string;
+  readonly amountCents: number;
+  readonly occurredOn: string;
+  readonly description: string;
+  readonly personId?: string | null;
+  readonly categoryId?: string | null;
+}
+
+export interface ClassifyEntryInput {
+  readonly personId?: string | null;
+  readonly categoryId?: string | null;
+}
+
+export interface ListEntriesFilter {
+  readonly referenceMonth?: string;
+  readonly bankAccountId?: string;
+  readonly personId?: string | null;
+  readonly categoryId?: string | null;
+  readonly search?: string;
+  readonly classification?: EntryClassificationFilter;
+}
+
 export interface App {
   readonly auth: {
     register(input: RegisterUserInput): Promise<User>;
@@ -145,6 +200,13 @@ export interface App {
     update(id: string, input: UpdateBankAccountInput): Promise<BankAccount>;
     archive(id: string): Promise<BankAccount>;
     reactivate(id: string): Promise<BankAccount>;
+    delete(id: string): Promise<void>;
+  };
+  readonly entries: {
+    list(filter?: ListEntriesFilter): Promise<Entry[]>;
+    create(input: CreateEntryInput): Promise<Entry>;
+    update(id: string, input: UpdateEntryInput): Promise<Entry>;
+    classify(id: string, input: ClassifyEntryInput): Promise<Entry>;
     delete(id: string): Promise<void>;
   };
 }

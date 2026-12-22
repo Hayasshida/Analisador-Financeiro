@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { AppError, getFinancialMonthWindow } from "../index";
+import {
+  AppError,
+  getFinancialMonthWindow,
+  getReferenceMonthForDate,
+  shiftReferenceMonth,
+} from "../index";
 
 describe("Mês Financeiro window calculation", () => {
   it("computes full calendar months when startDay is 1, including leap and non-leap February and December", () => {
@@ -112,5 +117,18 @@ describe("Mês Financeiro window calculation", () => {
         expect(error).toMatchObject({ code: "VALIDATION_ERROR" });
       }
     }
+  });
+
+  it("resolves the Mês Financeiro reference month for a given ISO date and shifts months across year boundaries", () => {
+    expect(getReferenceMonthForDate("2026-03-01", 1)).toBe("2026-03");
+    expect(getReferenceMonthForDate("2026-03-31", 1)).toBe("2026-03");
+    expect(getReferenceMonthForDate("2026-03-09", 10)).toBe("2026-02");
+    expect(getReferenceMonthForDate("2026-03-10", 10)).toBe("2026-03");
+    expect(getReferenceMonthForDate("2026-01-04", 5)).toBe("2025-12");
+    expect(getReferenceMonthForDate("2026-01-05", 5)).toBe("2026-01");
+
+    expect(shiftReferenceMonth("2026-01", -1)).toBe("2025-12");
+    expect(shiftReferenceMonth("2026-12", 1)).toBe("2027-01");
+    expect(shiftReferenceMonth("2026-06", -5)).toBe("2026-01");
   });
 });

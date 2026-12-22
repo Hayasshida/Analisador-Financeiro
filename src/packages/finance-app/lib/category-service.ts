@@ -34,6 +34,7 @@ export function createCategoryService(
   return createNamedEntityService(db, requireCurrentUser, {
     table: "categories",
     uniqueConstraintTarget: "categories.name",
+    entryForeignKeyColumn: "category_id",
     messages: {
       requiredName: "Informe o nome da Categoria.",
       alreadyExists: "Já existe uma Categoria cadastrada com este nome.",

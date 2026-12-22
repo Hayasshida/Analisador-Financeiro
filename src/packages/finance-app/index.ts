@@ -1,6 +1,10 @@
 export { createApp } from "./lib/create-app";
 export { AppError, type AppErrorCode } from "./lib/errors";
-export { getFinancialMonthWindow } from "./lib/financial-month";
+export {
+  getFinancialMonthWindow,
+  getReferenceMonthForDate,
+  shiftReferenceMonth,
+} from "./lib/financial-month";
 export {
   BANK_ACCOUNT_TYPES,
   type App,
@@ -9,17 +13,24 @@ export {
   type BankAccountType,
   type Category,
   type ChangePasswordInput,
+  type ClassifyEntryInput,
   type CreateBankAccountInput,
   type CreateCategoryInput,
+  type CreateEntryInput,
   type CreatePersonInput,
   type DeletionImpact,
+  type Entry,
+  type EntryClassificationFilter,
+  type EntrySource,
   type FinancialMonthWindow,
   type ListBankAccountsOptions,
+  type ListEntriesFilter,
   type LoginInput,
   type Person,
   type RegisterUserInput,
   type UpdateBankAccountInput,
   type UpdateCategoryInput,
+  type UpdateEntryInput,
   type UpdatePersonInput,
   type UpdateUserProfileInput,
   type User,

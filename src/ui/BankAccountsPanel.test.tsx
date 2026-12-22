@@ -325,4 +325,45 @@ describe("Contas Bancárias UI", () => {
       screen.queryByText("Poupança Arquivada da Ana"),
     ).not.toBeInTheDocument();
   });
+
+  it("blocks permanently deleting a Conta Bancária that has Lançamentos and guides the user to archive it", async () => {
+    const { app, user } = await setupUiTest(createTestDb);
+
+    await app.auth.register({
+      name: "Ana Silva",
+      username: "ana",
+      password: "senha-forte-123",
+    });
+
+    await loginViaUi(user, "ana", "senha-forte-123");
+    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    const account = await app.bankAccounts.create({
+      name: "Conta com Histórico",
+      accountType: "checking",
+      initialBalanceCents: 100_000,
+    });
+    await app.entries.create({
+      bankAccountId: account.id,
+      amountCents: -25_000,
+      occurredOn: "2026-03-10",
+      description: "Mercado",
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: /^contas bancárias$/i }),
+    );
+    const list = await screen.findByRole("list", {
+      name: /lista de contas bancárias/i,
+    });
+    const card = within(list).getByText("Conta com Histórico").closest("li")!;
+    expect(within(card).getByText("R$ 750,00")).toBeInTheDocument();
+
+    await user.click(within(card).getByRole("button", { name: /^excluir$/i }));
+    await user.click(
+      within(card).getByRole("button", { name: /confirmar exclusão/i }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/arquiv/i);
+    expect(within(list).getByText("Conta com Histórico")).toBeInTheDocument();
+  });
 });
