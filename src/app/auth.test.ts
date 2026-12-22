@@ -1,24 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
-import {
-  createInMemorySqlExecutor,
-  type InMemorySqlExecutor,
-} from "../db/in-memory-sql-executor";
+import { describe, expect, it } from "vitest";
+import { useTestDatabase } from "../test/test-db";
 import { createApp } from "./create-app";
 import { AppError } from "./errors";
 
-const openDatabases: InMemorySqlExecutor[] = [];
-
-function createTestDb(): InMemorySqlExecutor {
-  const db = createInMemorySqlExecutor();
-  openDatabases.push(db);
-  return db;
-}
-
-afterEach(() => {
-  while (openDatabases.length > 0) {
-    openDatabases.pop()?.close();
-  }
-});
+const createTestDb = useTestDatabase();
 
 describe("Auth, seed categories, and session isolation", () => {
   it("registers a new Usuário, starts unauthenticated, and seeds default Categorias", async () => {
@@ -132,16 +117,53 @@ describe("Auth, seed categories, and session isolation", () => {
     });
 
     await expect(
-      app.auth.register({ name: "   ", username: "novo", password: "senha-valida" }),
+      app.auth.register({
+        name: "   ",
+        username: "novo",
+        password: "senha-valida",
+      }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
 
     await expect(
-      app.auth.register({ name: "Novo", username: "  ", password: "senha-valida" }),
+      app.auth.register({
+        name: "Novo",
+        username: "  ",
+        password: "senha-valida",
+      }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
 
     await expect(
       app.auth.register({ name: "Novo", username: "novo", password: "123" }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
+  it("maps concurrent duplicate-username SQLite errors even when thrown as plain strings", async () => {
+    const db = createTestDb();
+    const app = await createApp(db);
+
+    const [first, second] = await Promise.allSettled([
+      app.auth.register({
+        name: "Ana 1",
+        username: "ana",
+        password: "senha-valida-1",
+      }),
+      app.auth.register({
+        name: "Ana 2",
+        username: "ana",
+        password: "senha-valida-2",
+      }),
+    ]);
+
+    const outcomes = [first, second];
+    expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
+    const rejected = outcomes.find((o) => o.status === "rejected");
+    expect(rejected?.status).toBe("rejected");
+    if (rejected?.status === "rejected") {
+      expect(rejected.reason).toMatchObject({
+        code: "USERNAME_ALREADY_EXISTS",
+        message: "Já existe um usuário cadastrado com este login.",
+      });
+    }
   });
 
   it("rejects invalid login credentials without opening a session", async () => {
@@ -205,7 +227,6 @@ describe("Auth, seed categories, and session isolation", () => {
     const anaIds = new Set(anaCategories.map((c) => c.id));
     expect(brunoCategories.some((c) => anaIds.has(c.id))).toBe(false);
 
-    // Simulates reopening the desktop executable against the same SQLite database
     const reopenedApp = await createApp(db);
     expect(reopenedApp.auth.getCurrentUser()).toBeNull();
     await expect(reopenedApp.categories.list()).rejects.toMatchObject({
@@ -220,4 +241,3 @@ describe("Auth, seed categories, and session isolation", () => {
     expect(await reopenedApp.categories.list()).toEqual(brunoCategories);
   });
 });
-

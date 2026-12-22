@@ -4,6 +4,37 @@ import type { App, User } from "../app/types";
 
 type AuthMode = "login" | "register";
 
+interface AuthModeConfig {
+  readonly subtitle: string;
+  readonly passwordAutoComplete: "current-password" | "new-password";
+  readonly passwordPlaceholder: string;
+  readonly submitLabel: string;
+  readonly footerPrompt: string;
+  readonly switchLabel: string;
+  readonly nextMode: AuthMode;
+}
+
+const AUTH_MODE_CONFIG: Record<AuthMode, AuthModeConfig> = {
+  login: {
+    subtitle: "Acesse seus dados financeiros locais com seu login e senha.",
+    passwordAutoComplete: "current-password",
+    passwordPlaceholder: "Digite sua senha",
+    submitLabel: "Entrar",
+    footerPrompt: "Ainda não tem cadastro local?",
+    switchLabel: "Cadastrar Usuário",
+    nextMode: "register",
+  },
+  register: {
+    subtitle: "Crie um novo Usuário local com dados totalmente isolados.",
+    passwordAutoComplete: "new-password",
+    passwordPlaceholder: "Mínimo de 6 caracteres",
+    submitLabel: "Cadastrar",
+    footerPrompt: "Já possui um Usuário local?",
+    switchLabel: "Voltar para login",
+    nextMode: "login",
+  },
+};
+
 interface AuthScreenProps {
   readonly app: App;
   readonly onAuthenticated: (user: User) => void;
@@ -24,6 +55,8 @@ export function AuthScreen({ app, onAuthenticated }: AuthScreenProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const config = AUTH_MODE_CONFIG[mode];
+
   function switchMode(nextMode: AuthMode) {
     setMode(nextMode);
     setErrorMessage(null);
@@ -40,12 +73,9 @@ export function AuthScreen({ app, onAuthenticated }: AuthScreenProps) {
     try {
       if (mode === "register") {
         await app.auth.register({ name, username, password });
-        const user = await app.auth.login({ username, password });
-        onAuthenticated(user);
-      } else {
-        const user = await app.auth.login({ username, password });
-        onAuthenticated(user);
       }
+      const user = await app.auth.login({ username, password });
+      onAuthenticated(user);
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
@@ -61,11 +91,7 @@ export function AuthScreen({ app, onAuthenticated }: AuthScreenProps) {
             AF
           </div>
           <h1>Analisador Financeiro</h1>
-          <p className="auth-subtitle">
-            {mode === "login"
-              ? "Acesse seus dados financeiros locais com seu login e senha."
-              : "Crie um novo Usuário local com dados totalmente isolados."}
-          </p>
+          <p className="auth-subtitle">{config.subtitle}</p>
         </header>
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
@@ -107,10 +133,10 @@ export function AuthScreen({ app, onAuthenticated }: AuthScreenProps) {
               id="auth-password"
               name="password"
               type="password"
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              autoComplete={config.passwordAutoComplete}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="Mínimo de 6 caracteres"
+              placeholder={config.passwordPlaceholder}
               disabled={submitting}
               required
             />
@@ -130,40 +156,20 @@ export function AuthScreen({ app, onAuthenticated }: AuthScreenProps) {
           )}
 
           <button className="primary-button" type="submit" disabled={submitting}>
-            {submitting
-              ? "Aguarde..."
-              : mode === "login"
-                ? "Entrar"
-                : "Cadastrar"}
+            {submitting ? "Aguarde..." : config.submitLabel}
           </button>
         </form>
 
         <footer className="auth-footer">
-          {mode === "login" ? (
-            <>
-              <span>Ainda não tem cadastro local?</span>
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => switchMode("register")}
-                disabled={submitting}
-              >
-                Cadastrar Usuário
-              </button>
-            </>
-          ) : (
-            <>
-              <span>Já possui um Usuário local?</span>
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => switchMode("login")}
-                disabled={submitting}
-              >
-                Voltar para login
-              </button>
-            </>
-          )}
+          <span>{config.footerPrompt}</span>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => switchMode(config.nextMode)}
+            disabled={submitting}
+          >
+            {config.switchLabel}
+          </button>
         </footer>
       </section>
     </main>

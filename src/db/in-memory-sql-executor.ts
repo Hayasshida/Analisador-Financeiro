@@ -1,5 +1,6 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { SqlExecuteResult, SqlExecutor, SqlParam } from "./sql-executor";
+import { createQueuedSqlExecutor, normalizeSqlParams } from "./sql-helpers";
 
 export interface InMemorySqlExecutor extends SqlExecutor {
   close(): void;
@@ -40,26 +41,16 @@ function translatePositionalParams(sql: string): string {
   return result;
 }
 
-function normalizeParams(params: readonly SqlParam[]): SQLInputValue[] {
-  return params.map((value) => {
-    if (typeof value === "boolean") {
-      return value ? 1 : 0;
-    }
-    return value;
-  });
-}
-
 export function createInMemorySqlExecutor(): InMemorySqlExecutor {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = ON;");
 
-  let txDepth = 0;
-  let txQueue: Promise<void> = Promise.resolve();
-
-  const rawExecutor: SqlExecutor = {
-    async execute(sql, params = []): Promise<SqlExecuteResult> {
+  const executor = createQueuedSqlExecutor({
+    async executeRaw(sql, params = []): Promise<SqlExecuteResult> {
       const stmt = database.prepare(translatePositionalParams(sql));
-      const info = stmt.run(...normalizeParams(params));
+      const info = stmt.run(
+        ...(normalizeSqlParams(params) as SQLInputValue[]),
+      );
       return {
         rowsAffected: Number(info.changes),
         lastInsertId:
@@ -69,58 +60,20 @@ export function createInMemorySqlExecutor(): InMemorySqlExecutor {
       };
     },
 
-    async select<T = Record<string, unknown>>(
+    async selectRaw<T = Record<string, unknown>>(
       sql: string,
       params: readonly SqlParam[] = [],
     ): Promise<T[]> {
       const stmt = database.prepare(translatePositionalParams(sql));
-      const rows = stmt.all(...normalizeParams(params));
+      const rows = stmt.all(
+        ...(normalizeSqlParams(params) as SQLInputValue[]),
+      );
       return rows.map((row) => ({ ...(row as Record<string, unknown>) }) as T);
     },
-
-    async transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
-      if (txDepth > 0) {
-        const savepoint = `sp_${txDepth}`;
-        txDepth++;
-        database.exec(`SAVEPOINT ${savepoint}`);
-        try {
-          const result = await fn(rawExecutor);
-          database.exec(`RELEASE SAVEPOINT ${savepoint}`);
-          return result;
-        } catch (error) {
-          database.exec(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-          database.exec(`RELEASE SAVEPOINT ${savepoint}`);
-          throw error;
-        } finally {
-          txDepth--;
-        }
-      }
-
-      const previous = txQueue;
-      let releaseQueue!: () => void;
-      txQueue = new Promise<void>((resolve) => {
-        releaseQueue = resolve;
-      });
-
-      await previous;
-      txDepth = 1;
-      database.exec("BEGIN IMMEDIATE");
-      try {
-        const result = await fn(rawExecutor);
-        database.exec("COMMIT");
-        return result;
-      } catch (error) {
-        database.exec("ROLLBACK");
-        throw error;
-      } finally {
-        txDepth = 0;
-        releaseQueue();
-      }
-    },
-  };
+  });
 
   return {
-    ...rawExecutor,
+    ...executor,
     close(): void {
       database.close();
     },

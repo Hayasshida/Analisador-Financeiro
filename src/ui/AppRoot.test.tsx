@@ -1,30 +1,20 @@
 // @vitest-environment jsdom
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createApp } from "../app/create-app";
-import {
-  createInMemorySqlExecutor,
-  type InMemorySqlExecutor,
-} from "../db/in-memory-sql-executor";
+import { useTestDatabase } from "../test/test-db";
 import { AppRoot } from "./AppRoot";
 
-const openDatabases: InMemorySqlExecutor[] = [];
+const createTestDb = useTestDatabase();
 
 async function setupUiTest() {
-  const db = createInMemorySqlExecutor();
-  openDatabases.push(db);
+  const db = createTestDb();
   const app = await createApp(db);
   const user = userEvent.setup();
   render(<AppRoot app={app} />);
   return { app, db, user };
 }
-
-afterEach(() => {
-  while (openDatabases.length > 0) {
-    openDatabases.pop()?.close();
-  }
-});
 
 describe("Auth and authenticated shell UI", () => {
   it("starts on login screen, shows offline password recovery notice on registration, seeds Categorias, and supports logout", async () => {
