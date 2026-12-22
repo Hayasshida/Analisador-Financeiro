@@ -2,7 +2,8 @@ export type AppErrorCode =
   | "VALIDATION_ERROR"
   | "USERNAME_ALREADY_EXISTS"
   | "INVALID_CREDENTIALS"
-  | "UNAUTHENTICATED";
+  | "UNAUTHENTICATED"
+  | "NOT_FOUND";
 
 export class AppError extends Error {
   readonly code: AppErrorCode;

@@ -33,6 +33,24 @@ const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX IF NOT EXISTS idx_categories_user_id ON categories (user_id)`,
     ],
   },
+  {
+    version: 2,
+    name: "002_bank_accounts",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS bank_accounts (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        institution TEXT,
+        account_type TEXT NOT NULL
+          CHECK (account_type IN ('checking', 'savings', 'credit_card', 'wallet')),
+        initial_balance_cents INTEGER NOT NULL DEFAULT 0,
+        archived_at TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_bank_accounts_user_id ON bank_accounts (user_id)`,
+    ],
+  },
 ];
 
 export async function runMigrations(db: SqlExecutor): Promise<void> {

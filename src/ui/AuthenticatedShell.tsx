@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { App, Category, User } from "../packages/finance-app";
+import { BankAccountsPanel } from "./BankAccountsPanel";
 import { formatCentsAsBrl } from "./brl";
 import { UserAreaPanel } from "./UserAreaPanel";
 
-type ShellSection = "overview" | "user-area";
+type ShellSection = "overview" | "bank-accounts" | "user-area";
 
 interface AuthenticatedShellProps {
   readonly app: App;
@@ -77,6 +78,20 @@ export function AuthenticatedShell({
             onClick={() => setActiveSection("overview")}
           >
             Início
+          </button>
+          <button
+            type="button"
+            className={
+              activeSection === "bank-accounts"
+                ? "nav-button nav-button--active"
+                : "nav-button"
+            }
+            aria-current={
+              activeSection === "bank-accounts" ? "page" : undefined
+            }
+            onClick={() => setActiveSection("bank-accounts")}
+          >
+            Contas Bancárias
           </button>
           <button
             type="button"
@@ -155,6 +170,8 @@ export function AuthenticatedShell({
               )}
             </section>
           </>
+        ) : activeSection === "bank-accounts" ? (
+          <BankAccountsPanel app={app} user={user} />
         ) : (
           <UserAreaPanel
             app={app}

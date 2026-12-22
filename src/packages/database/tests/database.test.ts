@@ -49,6 +49,53 @@ describe("In-memory SQLite executor and initial migrations", () => {
     ).rejects.toThrow();
   });
 
+  it("creates bank_accounts table enforcing user FK, valid account types, default zero balance, and archiving", async () => {
+    const db = createTestDb();
+    await runMigrations(db);
+
+    await insertUser(db, "user-1", "ana");
+
+    await db.execute(
+      `INSERT INTO bank_accounts (id, user_id, name, account_type, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      ["acc-1", "user-1", "Conta Principal", "checking", "2026-01-01T00:00:00.000Z"],
+    );
+
+    const rows = await db.select<{
+      id: string;
+      institution: string | null;
+      initial_balance_cents: number;
+      archived_at: string | null;
+    }>(
+      "SELECT id, institution, initial_balance_cents, archived_at FROM bank_accounts WHERE id = $1",
+      ["acc-1"],
+    );
+    expect(rows).toEqual([
+      {
+        id: "acc-1",
+        institution: null,
+        initial_balance_cents: 0,
+        archived_at: null,
+      },
+    ]);
+
+    await expect(
+      db.execute(
+        `INSERT INTO bank_accounts (id, user_id, name, account_type, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        ["acc-2", "nonexistent-user", "Orphan", "savings", "2026-01-01T00:00:00.000Z"],
+      ),
+    ).rejects.toThrow();
+
+    await expect(
+      db.execute(
+        `INSERT INTO bank_accounts (id, user_id, name, account_type, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        ["acc-3", "user-1", "Invalid Type", "crypto", "2026-01-01T00:00:00.000Z"],
+      ),
+    ).rejects.toThrow();
+  });
+
   it("rolls back all writes when a transaction fails", async () => {
     const db = createTestDb();
     await runMigrations(db);
