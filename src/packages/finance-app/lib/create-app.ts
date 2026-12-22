@@ -2,6 +2,7 @@ import { runMigrations, type SqlExecutor } from "../../database";
 import { createAuthService } from "./auth-service";
 import { createBankAccountService } from "./bank-account-service";
 import { createCategoryService } from "./category-service";
+import { createPersonService } from "./person-service";
 import type { App } from "./types";
 import { createUserService } from "./user-service";
 
@@ -10,12 +11,14 @@ export async function createApp(db: SqlExecutor): Promise<App> {
 
   const { auth, requireCurrentUser, syncCurrentUser } = createAuthService(db);
   const user = createUserService(db, requireCurrentUser, syncCurrentUser);
+  const people = createPersonService(db, requireCurrentUser);
   const categories = createCategoryService(db, requireCurrentUser);
   const bankAccounts = createBankAccountService(db, requireCurrentUser);
 
   return {
     auth,
     user,
+    people,
     categories,
     bankAccounts,
   };

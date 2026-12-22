@@ -5,6 +5,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
+- **Create a PR**: push the branch and run `gh pr create --base main --title "<type>: <título> (#<n>)" --body-file <file>` (use `--body-file` on Windows PowerShell 5.1 to preserve UTF-8/pt-BR and multiline Markdown; start the body with `Closes #<n>`).
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`. (Avoid `--comments` off a TTY. On Windows PowerShell 5.1, omit `--jq` and pass `--json <fields>` directly—or pipe to `ConvertFrom-Json`—so inner quotes in jq filters are never split.)
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments` with appropriate `--label` and `--state` filters.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.

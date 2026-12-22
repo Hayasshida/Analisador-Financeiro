@@ -15,6 +15,34 @@ export interface Category {
   readonly createdAt: string;
 }
 
+export interface Person {
+  readonly id: string;
+  readonly userId: string;
+  readonly name: string;
+  readonly createdAt: string;
+}
+
+export interface CreatePersonInput {
+  readonly name: string;
+}
+
+export interface UpdatePersonInput {
+  readonly name: string;
+}
+
+export interface CreateCategoryInput {
+  readonly name: string;
+}
+
+export interface UpdateCategoryInput {
+  readonly name: string;
+}
+
+export interface DeletionImpact {
+  readonly entriesCount: number;
+  readonly goalsCount: number;
+}
+
 export interface RegisterUserInput {
   readonly name: string;
   readonly username: string;
@@ -97,8 +125,19 @@ export interface App {
     updateProfile(input: UpdateUserProfileInput): Promise<User>;
     changePassword(input: ChangePasswordInput): Promise<void>;
   };
+  readonly people: {
+    list(): Promise<Person[]>;
+    create(input: CreatePersonInput): Promise<Person>;
+    update(id: string, input: UpdatePersonInput): Promise<Person>;
+    getDeleteImpact(id: string): Promise<DeletionImpact>;
+    delete(id: string): Promise<void>;
+  };
   readonly categories: {
     list(): Promise<Category[]>;
+    create(input: CreateCategoryInput): Promise<Category>;
+    update(id: string, input: UpdateCategoryInput): Promise<Category>;
+    getDeleteImpact(id: string): Promise<DeletionImpact>;
+    delete(id: string): Promise<void>;
   };
   readonly bankAccounts: {
     list(options?: ListBankAccountsOptions): Promise<BankAccount[]>;

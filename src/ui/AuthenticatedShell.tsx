@@ -2,30 +2,28 @@ import { useEffect, useState } from "react";
 import type { App, Category, User } from "../packages/finance-app";
 import { BankAccountsPanel } from "./BankAccountsPanel";
 import { formatCentsAsBrl } from "./brl";
+import { PeopleCategoriesPanel } from "./PeopleCategoriesPanel";
 import { UserAreaPanel } from "./UserAreaPanel";
 
-type ShellSection = "overview" | "bank-accounts" | "user-area";
+type ShellSection =
+  | "overview"
+  | "bank-accounts"
+  | "people-categories"
+  | "user-area";
 
 const NAV_SECTIONS: readonly { readonly id: ShellSection; readonly label: string }[] = [
   { id: "overview", label: "Início" },
   { id: "bank-accounts", label: "Contas Bancárias" },
+  { id: "people-categories", label: "Pessoas e Categorias" },
   { id: "user-area", label: "Área do Usuário" },
 ];
 
-interface AuthenticatedShellProps {
+interface OverviewPanelProps {
   readonly app: App;
   readonly user: User;
-  readonly onUserUpdated: (user: User) => void;
-  readonly onLogout: () => void;
 }
 
-export function AuthenticatedShell({
-  app,
-  user,
-  onUserUpdated,
-  onLogout,
-}: AuthenticatedShellProps) {
-  const [activeSection, setActiveSection] = useState<ShellSection>("overview");
+function OverviewPanel({ app, user }: OverviewPanelProps) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -58,6 +56,71 @@ export function AuthenticatedShell({
       active = false;
     };
   }, [app]);
+
+  return (
+    <>
+      <section className="panel">
+        <h1>Olá, {user.name}</h1>
+        <p className="panel-description">
+          Sessão local autenticada. Seus dados financeiros estão isolados para o
+          Usuário <strong>@{user.username}</strong>.
+        </p>
+        <dl className="user-meta-summary">
+          <div>
+            <dt>Renda mensal esperada</dt>
+            <dd>
+              {user.expectedMonthlyIncomeCents !== null
+                ? formatCentsAsBrl(user.expectedMonthlyIncomeCents)
+                : "Não informada"}
+            </dd>
+          </div>
+          <div>
+            <dt>Início do Mês Financeiro</dt>
+            <dd>Dia {user.financialMonthStartDay}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section className="panel" aria-labelledby="categories-heading">
+        <div className="panel-header">
+          <h2 id="categories-heading">Categorias</h2>
+          <span className="count-pill">{categories.length}</span>
+        </div>
+
+        {loading ? (
+          <p className="muted-text">Carregando categorias...</p>
+        ) : loadError ? (
+          <p className="error-banner" role="alert">
+            {loadError}
+          </p>
+        ) : (
+          <ul className="category-grid">
+            {categories.map((category) => (
+              <li key={category.id} className="category-chip">
+                {category.name}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
+interface AuthenticatedShellProps {
+  readonly app: App;
+  readonly user: User;
+  readonly onUserUpdated: (user: User) => void;
+  readonly onLogout: () => void;
+}
+
+export function AuthenticatedShell({
+  app,
+  user,
+  onUserUpdated,
+  onLogout,
+}: AuthenticatedShellProps) {
+  const [activeSection, setActiveSection] = useState<ShellSection>("overview");
 
   return (
     <div className="shell-layout">
@@ -107,54 +170,11 @@ export function AuthenticatedShell({
 
       <main className="shell-content">
         {activeSection === "overview" ? (
-          <>
-            <section className="panel">
-              <h1>Olá, {user.name}</h1>
-              <p className="panel-description">
-                Sessão local autenticada. Seus dados financeiros estão isolados
-                para o Usuário <strong>@{user.username}</strong>.
-              </p>
-              <dl className="user-meta-summary">
-                <div>
-                  <dt>Renda mensal esperada</dt>
-                  <dd>
-                    {user.expectedMonthlyIncomeCents !== null
-                      ? formatCentsAsBrl(user.expectedMonthlyIncomeCents)
-                      : "Não informada"}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Início do Mês Financeiro</dt>
-                  <dd>Dia {user.financialMonthStartDay}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section className="panel" aria-labelledby="categories-heading">
-              <div className="panel-header">
-                <h2 id="categories-heading">Categorias iniciais</h2>
-                <span className="count-pill">{categories.length}</span>
-              </div>
-
-              {loading ? (
-                <p className="muted-text">Carregando categorias...</p>
-              ) : loadError ? (
-                <p className="error-banner" role="alert">
-                  {loadError}
-                </p>
-              ) : (
-                <ul className="category-grid">
-                  {categories.map((category) => (
-                    <li key={category.id} className="category-chip">
-                      {category.name}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </>
+          <OverviewPanel app={app} user={user} />
         ) : activeSection === "bank-accounts" ? (
           <BankAccountsPanel app={app} />
+        ) : activeSection === "people-categories" ? (
+          <PeopleCategoriesPanel app={app} />
         ) : (
           <UserAreaPanel
             app={app}

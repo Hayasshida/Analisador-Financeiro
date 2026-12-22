@@ -96,6 +96,52 @@ describe("In-memory SQLite executor and initial migrations", () => {
     ).rejects.toThrow();
   });
 
+  it("creates people table enforcing user FK, per-user case-insensitive uniqueness, and cascade delete", async () => {
+    const db = createTestDb();
+    await runMigrations(db);
+
+    await insertUser(db, "user-1", "ana");
+    await insertUser(db, "user-2", "bruno");
+
+    await db.execute(
+      `INSERT INTO people (id, user_id, name, created_at)
+       VALUES ($1, $2, $3, $4)`,
+      ["person-1", "user-1", "Maria", "2026-01-01T00:00:00.000Z"],
+    );
+
+    // Same name is allowed for a different Usuário
+    await db.execute(
+      `INSERT INTO people (id, user_id, name, created_at)
+       VALUES ($1, $2, $3, $4)`,
+      ["person-2", "user-2", "Maria", "2026-01-01T00:00:00.000Z"],
+    );
+
+    // Duplicate name (case-insensitive) for the same Usuário is rejected
+    await expect(
+      db.execute(
+        `INSERT INTO people (id, user_id, name, created_at)
+         VALUES ($1, $2, $3, $4)`,
+        ["person-3", "user-1", "maria", "2026-01-01T00:00:00.000Z"],
+      ),
+    ).rejects.toThrow();
+
+    // Nonexistent user_id violates FK
+    await expect(
+      db.execute(
+        `INSERT INTO people (id, user_id, name, created_at)
+         VALUES ($1, $2, $3, $4)`,
+        ["person-4", "nonexistent-user", "João", "2026-01-01T00:00:00.000Z"],
+      ),
+    ).rejects.toThrow();
+
+    // Deleting the user cascades to their people only
+    await db.execute("DELETE FROM users WHERE id = $1", ["user-1"]);
+    const remaining = await db.select<{ id: string; user_id: string }>(
+      "SELECT id, user_id FROM people",
+    );
+    expect(remaining).toEqual([{ id: "person-2", user_id: "user-2" }]);
+  });
+
   it("rolls back all writes when a transaction fails", async () => {
     const db = createTestDb();
     await runMigrations(db);
