@@ -1,0 +1,76 @@
+import { StrictMode, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { createApp } from "./app/create-app";
+import type { App } from "./app/types";
+import { createTauriSqlExecutor } from "./db/tauri-sql-executor";
+import { AppRoot } from "./ui/AppRoot";
+import "./ui/styles.css";
+
+function BootstrapApp() {
+  const [app, setApp] = useState<App | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function initialize() {
+      try {
+        const sqlExecutor = await createTauriSqlExecutor();
+        const instance = await createApp(sqlExecutor);
+        if (active) {
+          setApp(instance);
+        }
+      } catch (error) {
+        if (active) {
+          const details =
+            error instanceof Error ? error.message : String(error);
+          setErrorMessage(
+            `Não foi possível inicializar o banco de dados local SQLite (${details}). Execute a aplicação pelo runtime desktop Tauri.`,
+          );
+        }
+      }
+    }
+
+    void initialize();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (errorMessage) {
+    return (
+      <main className="boot-screen">
+        <section className="boot-card">
+          <h1>Analisador Financeiro</h1>
+          <p className="error-banner" role="alert">
+            {errorMessage}
+          </p>
+        </section>
+      </main>
+    );
+  }
+
+  if (!app) {
+    return (
+      <main className="boot-screen">
+        <section className="boot-card">
+          <h1>Analisador Financeiro</h1>
+          <p className="muted-text">Inicializando banco de dados local...</p>
+        </section>
+      </main>
+    );
+  }
+
+  return <AppRoot app={app} />;
+}
+
+const rootElement = document.getElementById("root");
+if (!rootElement) {
+  throw new Error("Root element #root not found");
+}
+
+createRoot(rootElement).render(
+  <StrictMode>
+    <BootstrapApp />
+  </StrictMode>,
+);

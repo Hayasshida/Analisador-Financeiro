@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Frontend build
+dist/
+
+# Rust / Tauri build
+src-tauri/target/
+src-tauri/gen/
+
+# Local SQLite databases
+*.db
+*.db-shm
+*.db-wal
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.local
