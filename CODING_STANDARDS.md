@@ -6,6 +6,7 @@ Judgement-call standards for `/code-review`. Mechanical rules live in `tsconfig.
 
 - Match `GLOSSARY.md` across UI copy, errors, types, and test descriptions: pt-BR in user-facing copy, English in code and SQL identifiers mapped directly to the glossary.
 - Keep monetary amounts as integer centavos (`*_cents`) in BRL (`R$`); never compute financial totals with floating-point reais.
+- Reuse `getFinancialMonthWindow` for every monthly period query (**Lançamentos**, **Limites de Gasto Mensal**, Dashboard) instead of ad-hoc month-range math, and keep shared BRL helpers (`src/ui/brl.ts`) field-agnostic without form-specific error copy.
 
 ## Persistence & Tauri runtime parity
 
@@ -17,3 +18,4 @@ Judgement-call standards for `/code-review`. Mechanical rules live in `tsconfig.
 ## Testing seam discipline
 
 - Test observable behaviour against real in-memory SQLite (`useTestDatabase()`) and mount real React screens against `createApp(db)`. Avoid mocking internal modules or asserting on private implementation details.
+- Because `src/main.tsx` initializes SQLite through the Tauri IPC runtime (`@tauri-apps/plugin-sql`), plain `npm run dev` in a browser will show the Tauri boot error; use `npm run tauri dev` for manual visual checks and S-tier PR screenshots on UI-heavy tickets (e.g. Dashboard).

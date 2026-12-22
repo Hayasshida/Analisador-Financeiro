@@ -1,33 +1,17 @@
 import { isUniqueConstraintError, type SqlExecutor } from "../../database";
 import { seedDefaultCategories } from "./category-service";
 import { AppError } from "./errors";
-import { hashPassword, verifyPassword } from "./password";
+import {
+  hashPassword,
+  MIN_PASSWORD_LENGTH,
+  verifyPassword,
+} from "./password";
 import type { App, LoginInput, RegisterUserInput, User } from "./types";
+import { mapUserRow, type UserProfileRow } from "./user-row";
 
-const MIN_PASSWORD_LENGTH = 6;
-
-interface UserRow {
-  id: string;
-  username: string;
-  name: string;
+interface UserRow extends UserProfileRow {
   password_hash: string;
   password_salt: string;
-  expected_monthly_income_cents: number | null;
-  financial_month_start_day: number;
-  created_at: string;
-  updated_at: string;
-}
-
-function mapUserRow(row: UserRow): User {
-  return {
-    id: row.id,
-    username: row.username,
-    name: row.name,
-    expectedMonthlyIncomeCents: row.expected_monthly_income_cents,
-    financialMonthStartDay: row.financial_month_start_day,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
 }
 
 function normalizeUsername(username: string): string {
@@ -48,6 +32,7 @@ function invalidCredentialsError(): AppError {
 export interface AuthServiceWithSession {
   readonly auth: App["auth"];
   requireCurrentUser(): User;
+  syncCurrentUser(user: User): void;
 }
 
 export function createAuthService(db: SqlExecutor): AuthServiceWithSession {
@@ -63,8 +48,15 @@ export function createAuthService(db: SqlExecutor): AuthServiceWithSession {
     return currentUser;
   }
 
+  function syncCurrentUser(user: User): void {
+    if (currentUser?.id === user.id) {
+      currentUser = { ...user };
+    }
+  }
+
   return {
     requireCurrentUser,
+    syncCurrentUser,
     auth: {
       async register(input: RegisterUserInput): Promise<User> {
         const name = input.name.trim();

@@ -1,3 +1,5 @@
+export const MIN_PASSWORD_LENGTH = 6;
+
 const PBKDF2_ALGORITHM = "pbkdf2-sha256";
 const PBKDF2_ITERATIONS = 100_000;
 const SALT_BYTE_LENGTH = 16;
