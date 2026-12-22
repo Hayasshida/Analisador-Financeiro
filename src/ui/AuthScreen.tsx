@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { AppError, type App, type User } from "../packages/finance-app";
+import type { App, User } from "../packages/finance-app";
+import { getErrorMessage } from "./error-message";
 
 type AuthMode = "login" | "register";
 
@@ -37,13 +38,6 @@ const AUTH_MODE_CONFIG: Record<AuthMode, AuthModeConfig> = {
 interface AuthScreenProps {
   readonly app: App;
   readonly onAuthenticated: (user: User) => void;
-}
-
-function getErrorMessage(error: unknown): string {
-  if (error instanceof AppError) {
-    return error.message;
-  }
-  return "Ocorreu um erro inesperado. Tente novamente.";
 }
 
 export function AuthScreen({ app, onAuthenticated }: AuthScreenProps) {

@@ -1,10 +1,12 @@
 import { isUniqueConstraintError, type SqlExecutor } from "../../database";
 import { seedDefaultCategories } from "./category-service";
 import { AppError } from "./errors";
-import { hashPassword, verifyPassword } from "./password";
+import {
+  hashPassword,
+  MIN_PASSWORD_LENGTH,
+  verifyPassword,
+} from "./password";
 import type { App, LoginInput, RegisterUserInput, User } from "./types";
-
-const MIN_PASSWORD_LENGTH = 6;
 
 interface UserRow {
   id: string;
@@ -48,6 +50,7 @@ function invalidCredentialsError(): AppError {
 export interface AuthServiceWithSession {
   readonly auth: App["auth"];
   requireCurrentUser(): User;
+  syncCurrentUser(user: User): void;
 }
 
 export function createAuthService(db: SqlExecutor): AuthServiceWithSession {
@@ -63,8 +66,15 @@ export function createAuthService(db: SqlExecutor): AuthServiceWithSession {
     return currentUser;
   }
 
+  function syncCurrentUser(user: User): void {
+    if (currentUser?.id === user.id) {
+      currentUser = { ...user };
+    }
+  }
+
   return {
     requireCurrentUser,
+    syncCurrentUser,
     auth: {
       async register(input: RegisterUserInput): Promise<User> {
         const name = input.name.trim();

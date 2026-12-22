@@ -23,8 +23,10 @@ export function AppRoot({ app }: AppRootProps) {
 
   return (
     <AuthenticatedShell
+      key={currentUser.id}
       app={app}
       user={currentUser}
+      onUserUpdated={setCurrentUser}
       onLogout={handleLogout}
     />
   );
