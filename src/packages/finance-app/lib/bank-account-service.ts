@@ -1,5 +1,6 @@
 import type { SqlExecutor } from "../../database";
 import { AppError } from "./errors";
+import { compareByNamePtBr } from "./named-entity-service";
 import {
   BANK_ACCOUNT_TYPES,
   type App,
@@ -59,18 +60,6 @@ function mapBankAccountRow(row: BankAccountRow): BankAccount {
     archivedAt: row.archived_at,
     createdAt: row.created_at,
   };
-}
-
-function compareBankAccounts(a: BankAccount, b: BankAccount): number {
-  const byName = a.name.localeCompare(b.name, "pt-BR");
-  if (byName !== 0) {
-    return byName;
-  }
-  const byCreatedAt = a.createdAt.localeCompare(b.createdAt);
-  if (byCreatedAt !== 0) {
-    return byCreatedAt;
-  }
-  return a.id.localeCompare(b.id);
 }
 
 function normalizeOptionalInstitution(
@@ -182,7 +171,7 @@ export function createBankAccountService(
         [user.id],
       );
 
-      return rows.map(mapBankAccountRow).sort(compareBankAccounts);
+      return rows.map(mapBankAccountRow).sort(compareByNamePtBr);
     },
 
     async create(input: CreateBankAccountInput): Promise<BankAccount> {

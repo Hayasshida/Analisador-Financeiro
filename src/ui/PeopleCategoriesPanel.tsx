@@ -38,6 +38,8 @@ interface PendingDelete {
   readonly impact: DeletionImpact;
 }
 
+type PendingAction = "idle" | "saving" | "loading-impact" | "deleting";
+
 const PEOPLE_COPY: NamedEntityCopy = {
   headingId: "people-section-heading",
   title: "Pessoas",
@@ -99,9 +101,11 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
     null,
   );
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const isBusy = pendingAction !== "idle";
 
   const resetForm = useCallback(() => {
     setEditingId(null);
@@ -155,14 +159,26 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
     setSuccessMessage(null);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function runAction(
+    actionKind: Exclude<PendingAction, "idle">,
+    action: () => Promise<void>,
+  ) {
     setErrorMessage(null);
     setSuccessMessage(null);
-    setBusy(true);
-
-    const isEditing = editingId !== null;
+    setPendingAction(actionKind);
     try {
+      await action();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setPendingAction("idle");
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const isEditing = editingId !== null;
+    await runAction("saving", async () => {
       if (isEditing) {
         await service.update(editingId, { name: nameInput });
       } else {
@@ -173,34 +189,18 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
       resetForm();
       setPendingDelete(null);
       setSuccessMessage(isEditing ? copy.updatedMessage : copy.createdMessage);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function handleRequestDelete(item: NamedEntity) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setBusy(true);
-
-    try {
+    await runAction("loading-impact", async () => {
       const impact = await service.getDeleteImpact(item.id);
       setPendingDelete({ itemId: item.id, impact });
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function handleConfirmDelete(item: NamedEntity) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setBusy(true);
-
-    try {
+    await runAction("deleting", async () => {
       await service.delete(item.id);
       const nextItems = await service.list();
       setItems(nextItems);
@@ -209,11 +209,7 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
         resetForm();
       }
       setSuccessMessage(copy.deletedMessage);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (
@@ -234,7 +230,7 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
             placeholder={copy.inputPlaceholder}
             value={nameInput}
             onChange={(event) => setNameInput(event.target.value)}
-            disabled={busy}
+            disabled={isBusy}
             required
           />
         </div>
@@ -252,8 +248,8 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
         )}
 
         <div className="form-actions">
-          <button type="submit" className="primary-button" disabled={busy}>
-            {busy
+          <button type="submit" className="primary-button" disabled={isBusy}>
+            {pendingAction === "saving"
               ? "Salvando..."
               : editingId !== null
                 ? "Salvar alterações"
@@ -264,7 +260,7 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
               type="button"
               className="secondary-button"
               onClick={handleCancelEdit}
-              disabled={busy}
+              disabled={isBusy}
             >
               Cancelar edição
             </button>
@@ -300,7 +296,7 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
                       type="button"
                       className="secondary-button"
                       onClick={() => startEditing(item)}
-                      disabled={busy}
+                      disabled={isBusy}
                     >
                       Editar
                     </button>
@@ -308,7 +304,7 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
                       type="button"
                       className="danger-button"
                       onClick={() => handleRequestDelete(item)}
-                      disabled={busy}
+                      disabled={isBusy}
                     >
                       Excluir
                     </button>
@@ -331,15 +327,17 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
                           type="button"
                           className="danger-button"
                           onClick={() => handleConfirmDelete(item)}
-                          disabled={busy}
+                          disabled={isBusy}
                         >
-                          Confirmar exclusão
+                          {pendingAction === "deleting"
+                            ? "Excluindo..."
+                            : "Confirmar exclusão"}
                         </button>
                         <button
                           type="button"
                           className="secondary-button"
                           onClick={() => setPendingDelete(null)}
-                          disabled={busy}
+                          disabled={isBusy}
                         >
                           Cancelar
                         </button>

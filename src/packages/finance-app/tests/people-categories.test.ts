@@ -66,6 +66,18 @@ describe("Pessoas: creation and listing", () => {
     ).rejects.toMatchObject({
       code: "ALREADY_EXISTS",
     });
+
+    // Unicode pt-BR case-insensitive duplicates (accented characters) are rejected
+    await expect(
+      app.people.create({ name: "álvaro" }),
+    ).rejects.toMatchObject({
+      code: "ALREADY_EXISTS",
+    });
+    await expect(
+      app.people.create({ name: "ÁLVARO" }),
+    ).rejects.toMatchObject({
+      code: "ALREADY_EXISTS",
+    });
   });
 });
 
@@ -99,6 +111,10 @@ describe("Pessoas: editing, delete impact, deletion, and isolation", () => {
 
     await expect(
       app.people.update(maria.id, { name: "joão" }),
+    ).rejects.toMatchObject({ code: "ALREADY_EXISTS" });
+
+    await expect(
+      app.people.update(maria.id, { name: "JOÃO" }),
     ).rejects.toMatchObject({ code: "ALREADY_EXISTS" });
 
     await expect(
@@ -208,9 +224,15 @@ describe("Categorias: creation, editing, delete impact, deletion, and isolation"
       code: "VALIDATION_ERROR",
     });
 
-    // Rejects case-insensitive duplicate against seeded and custom Categorias
+    // Rejects case-insensitive duplicate (including accented pt-BR characters)
     await expect(
       app.categories.create({ name: "alimentação" }),
+    ).rejects.toMatchObject({ code: "ALREADY_EXISTS" });
+    await expect(
+      app.categories.create({ name: "ALIMENTAÇÃO" }),
+    ).rejects.toMatchObject({ code: "ALREADY_EXISTS" });
+    await expect(
+      app.categories.create({ name: "SAÚDE" }),
     ).rejects.toMatchObject({ code: "ALREADY_EXISTS" });
     await expect(
       app.categories.create({ name: "PETS" }),
@@ -253,6 +275,17 @@ describe("Categorias: creation, editing, delete impact, deletion, and isolation"
     await expect(
       app.categories.update(lazer.id, { name: "moradia" }),
     ).rejects.toMatchObject({ code: "ALREADY_EXISTS" });
+
+    await expect(
+      app.categories.update(lazer.id, { name: "EDUCAÇÃO" }),
+    ).rejects.toMatchObject({ code: "ALREADY_EXISTS" });
+
+    // Accented case-only self-rename is allowed
+    const saude = seeded.find((c) => c.name === "Saúde")!;
+    const upperSaude = await app.categories.update(saude.id, {
+      name: "SAÚDE",
+    });
+    expect(upperSaude.name).toBe("SAÚDE");
 
     await expect(
       app.categories.update("nonexistent-id", { name: "Outro" }),

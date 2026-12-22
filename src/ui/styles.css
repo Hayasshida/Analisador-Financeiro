@@ -555,7 +555,8 @@ body {
   color: #b91c1c;
 }
 
-.bank-account-actions {
+.bank-account-actions,
+.entity-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -626,11 +627,4 @@ body {
 .entity-name {
   font-size: 0.95rem;
   color: #0f172a;
-}
-
-.entity-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
 }
