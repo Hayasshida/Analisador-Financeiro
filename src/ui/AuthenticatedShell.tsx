@@ -2,13 +2,19 @@ import { useEffect, useState } from "react";
 import type { App, Category, User } from "../packages/finance-app";
 import { BankAccountsPanel } from "./BankAccountsPanel";
 import { formatCentsAsBrl } from "./brl";
+import { PeopleCategoriesPanel } from "./PeopleCategoriesPanel";
 import { UserAreaPanel } from "./UserAreaPanel";
 
-type ShellSection = "overview" | "bank-accounts" | "user-area";
+type ShellSection =
+  | "overview"
+  | "bank-accounts"
+  | "people-categories"
+  | "user-area";
 
 const NAV_SECTIONS: readonly { readonly id: ShellSection; readonly label: string }[] = [
   { id: "overview", label: "Início" },
   { id: "bank-accounts", label: "Contas Bancárias" },
+  { id: "people-categories", label: "Pessoas e Categorias" },
   { id: "user-area", label: "Área do Usuário" },
 ];
 
@@ -31,6 +37,10 @@ export function AuthenticatedShell({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (activeSection !== "overview") {
+      return;
+    }
+
     let active = true;
     setCategories([]);
     setLoading(true);
@@ -57,7 +67,7 @@ export function AuthenticatedShell({
     return () => {
       active = false;
     };
-  }, [app]);
+  }, [app, activeSection]);
 
   return (
     <div className="shell-layout">
@@ -155,6 +165,8 @@ export function AuthenticatedShell({
           </>
         ) : activeSection === "bank-accounts" ? (
           <BankAccountsPanel app={app} />
+        ) : activeSection === "people-categories" ? (
+          <PeopleCategoriesPanel app={app} />
         ) : (
           <UserAreaPanel
             app={app}

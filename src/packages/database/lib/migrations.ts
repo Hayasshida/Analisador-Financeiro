@@ -51,6 +51,20 @@ const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX IF NOT EXISTS idx_bank_accounts_user_id ON bank_accounts (user_id)`,
     ],
   },
+  {
+    version: 3,
+    name: "003_people",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS people (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (user_id, name COLLATE NOCASE)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_people_user_id ON people (user_id)`,
+    ],
+  },
 ];
 
 export async function runMigrations(db: SqlExecutor): Promise<void> {
