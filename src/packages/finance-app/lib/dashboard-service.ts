@@ -4,6 +4,7 @@ import {
   getReferenceMonthForDate,
   shiftReferenceMonth,
 } from "./financial-month";
+import { roundPercentOneDecimal } from "./percent";
 import type {
   App,
   DashboardCategoryBreakdownItem,
@@ -32,13 +33,17 @@ interface DashboardEntryRow {
   person_name: string | null;
 }
 
+interface ExpenseBreakdownBucket {
+  readonly id: string | null;
+  readonly label: string;
+  readonly totalCents: number;
+  readonly sharePercent: number;
+  readonly entriesCount: number;
+}
+
 const EVOLUTION_MONTHS_COUNT = 6;
 const UNCATEGORIZED_LABEL = "Sem Categoria";
 const UNASSIGNED_PERSON_LABEL = "Não atribuído";
-
-function roundPercentOneDecimal(numerator: number, denominator: number): number {
-  return Math.round((numerator / denominator) * 1000) / 10;
-}
 
 function compareBreakdownDesc(
   a: { readonly totalCents: number; readonly label: string },
@@ -50,20 +55,23 @@ function compareBreakdownDesc(
   return a.label.localeCompare(b.label, "pt-BR");
 }
 
-function buildCategoryBreakdown(
+function buildExpenseBreakdown(
   rows: readonly DashboardEntryRow[],
   totalExpensesCents: number,
-): DashboardCategoryBreakdownItem[] {
+  getKey: (row: DashboardEntryRow) => string | null,
+  getName: (row: DashboardEntryRow) => string | null,
+  fallbackLabel: string,
+): ExpenseBreakdownBucket[] {
   const buckets = new Map<
     string | null,
-    { categoryName: string; totalCents: number; entriesCount: number }
+    { label: string; totalCents: number; entriesCount: number }
   >();
 
   for (const row of rows) {
     if (row.amount_cents >= 0) {
       continue;
     }
-    const key = row.category_id;
+    const key = getKey(row);
     const existing = buckets.get(key);
     const expenseCents = -row.amount_cents;
     if (existing) {
@@ -71,10 +79,7 @@ function buildCategoryBreakdown(
       existing.entriesCount += 1;
     } else {
       buckets.set(key, {
-        categoryName:
-          key === null
-            ? UNCATEGORIZED_LABEL
-            : (row.category_name ?? UNCATEGORIZED_LABEL),
+        label: key === null ? fallbackLabel : (getName(row) ?? fallbackLabel),
         totalCents: expenseCents,
         entriesCount: 1,
       });
@@ -82,9 +87,9 @@ function buildCategoryBreakdown(
   }
 
   return Array.from(buckets.entries())
-    .map(([categoryId, bucket]) => ({
-      categoryId,
-      categoryName: bucket.categoryName,
+    .map(([id, bucket]) => ({
+      id,
+      label: bucket.label,
       totalCents: bucket.totalCents,
       sharePercent:
         totalExpensesCents > 0
@@ -92,62 +97,45 @@ function buildCategoryBreakdown(
           : 0,
       entriesCount: bucket.entriesCount,
     }))
-    .sort((a, b) =>
-      compareBreakdownDesc(
-        { totalCents: a.totalCents, label: a.categoryName },
-        { totalCents: b.totalCents, label: b.categoryName },
-      ),
-    );
+    .sort(compareBreakdownDesc);
+}
+
+function buildCategoryBreakdown(
+  rows: readonly DashboardEntryRow[],
+  totalExpensesCents: number,
+): DashboardCategoryBreakdownItem[] {
+  return buildExpenseBreakdown(
+    rows,
+    totalExpensesCents,
+    (row) => row.category_id,
+    (row) => row.category_name,
+    UNCATEGORIZED_LABEL,
+  ).map((item) => ({
+    categoryId: item.id,
+    categoryName: item.label,
+    totalCents: item.totalCents,
+    sharePercent: item.sharePercent,
+    entriesCount: item.entriesCount,
+  }));
 }
 
 function buildPersonBreakdown(
   rows: readonly DashboardEntryRow[],
   totalExpensesCents: number,
 ): DashboardPersonBreakdownItem[] {
-  const buckets = new Map<
-    string | null,
-    { personName: string; totalCents: number; entriesCount: number }
-  >();
-
-  for (const row of rows) {
-    if (row.amount_cents >= 0) {
-      continue;
-    }
-    const key = row.person_id;
-    const existing = buckets.get(key);
-    const expenseCents = -row.amount_cents;
-    if (existing) {
-      existing.totalCents += expenseCents;
-      existing.entriesCount += 1;
-    } else {
-      buckets.set(key, {
-        personName:
-          key === null
-            ? UNASSIGNED_PERSON_LABEL
-            : (row.person_name ?? UNASSIGNED_PERSON_LABEL),
-        totalCents: expenseCents,
-        entriesCount: 1,
-      });
-    }
-  }
-
-  return Array.from(buckets.entries())
-    .map(([personId, bucket]) => ({
-      personId,
-      personName: bucket.personName,
-      totalCents: bucket.totalCents,
-      sharePercent:
-        totalExpensesCents > 0
-          ? roundPercentOneDecimal(bucket.totalCents, totalExpensesCents)
-          : 0,
-      entriesCount: bucket.entriesCount,
-    }))
-    .sort((a, b) =>
-      compareBreakdownDesc(
-        { totalCents: a.totalCents, label: a.personName },
-        { totalCents: b.totalCents, label: b.personName },
-      ),
-    );
+  return buildExpenseBreakdown(
+    rows,
+    totalExpensesCents,
+    (row) => row.person_id,
+    (row) => row.person_name,
+    UNASSIGNED_PERSON_LABEL,
+  ).map((item) => ({
+    personId: item.id,
+    personName: item.label,
+    totalCents: item.totalCents,
+    sharePercent: item.sharePercent,
+    entriesCount: item.entriesCount,
+  }));
 }
 
 function buildEvolutionWindows(
@@ -181,32 +169,22 @@ export function createDashboardService(
       const seriesStartDate = evolutionWindows[0]!.startDate;
       const seriesEndDate = window.endDate;
 
-      const balanceSql =
+      const balanceFilterCondition =
         query.bankAccountId !== undefined
-          ? `SELECT COALESCE(SUM(
-               bank_accounts.initial_balance_cents + COALESCE(
-                 (SELECT SUM(entries.amount_cents)
-                  FROM entries
-                  WHERE entries.bank_account_id = bank_accounts.id
-                    AND entries.user_id = bank_accounts.user_id),
-                 0
-               )
-             ), 0) AS total_balance_cents
-             FROM bank_accounts
-             WHERE bank_accounts.user_id = $1
-               AND bank_accounts.id = $2`
-          : `SELECT COALESCE(SUM(
-               bank_accounts.initial_balance_cents + COALESCE(
-                 (SELECT SUM(entries.amount_cents)
-                  FROM entries
-                  WHERE entries.bank_account_id = bank_accounts.id
-                    AND entries.user_id = bank_accounts.user_id),
-                 0
-               )
-             ), 0) AS total_balance_cents
-             FROM bank_accounts
-             WHERE bank_accounts.user_id = $1
-               AND bank_accounts.archived_at IS NULL`;
+          ? "AND bank_accounts.id = $2"
+          : "AND bank_accounts.archived_at IS NULL";
+      const balanceSql = `SELECT COALESCE(SUM(
+          bank_accounts.initial_balance_cents + COALESCE(
+            (SELECT SUM(entries.amount_cents)
+             FROM entries
+             WHERE entries.bank_account_id = bank_accounts.id
+               AND entries.user_id = bank_accounts.user_id),
+            0
+          )
+        ), 0) AS total_balance_cents
+        FROM bank_accounts
+        WHERE bank_accounts.user_id = $1
+          ${balanceFilterCondition}`;
 
       const balanceParams: SqlParam[] =
         query.bankAccountId !== undefined

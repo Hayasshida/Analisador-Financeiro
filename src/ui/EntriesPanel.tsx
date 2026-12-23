@@ -28,8 +28,10 @@ import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
 import { EntryForm, type EntryFormValues } from "./EntryForm";
 import { EntryRowCard } from "./EntryRowCard";
 import { getErrorMessage } from "./error-message";
-
-const UNASSIGNED_FILTER_VALUE = "__unassigned__";
+import {
+  decodeTriStateFilter,
+  UNASSIGNED_FILTER_VALUE,
+} from "./filter-values";
 
 export interface EntriesInitialFilter {
   readonly referenceMonth?: string;
@@ -63,16 +65,6 @@ function createInitialFormValues(defaultBankAccountId: string): EntryFormValues 
     personId: "",
     categoryId: "",
   };
-}
-
-function decodeTriStateFilter(raw: string): string | null | undefined {
-  if (raw === "") {
-    return undefined;
-  }
-  if (raw === UNASSIGNED_FILTER_VALUE) {
-    return null;
-  }
-  return raw;
 }
 
 function buildListFilter(filters: EntryFilterState): ListEntriesFilter {
@@ -264,6 +256,12 @@ export function EntriesPanel({
   function handleClearFilters() {
     setFilters((current) => ({
       ...current,
+      referenceMonth:
+        current.referenceMonth ||
+        getReferenceMonthForDate(
+          getTodayIsoDate(),
+          user.financialMonthStartDay,
+        ),
       bankAccountId: "",
       personFilter: "",
       categoryFilter: "",
@@ -453,7 +451,7 @@ export function EntriesPanel({
           </div>
         </div>
 
-        {activeWindow && (
+        {activeWindow ? (
           <p className="window-preview">
             <strong>Mês Financeiro</strong> ({activeWindow.referenceMonth},
             início dia {activeWindow.startDay}):{" "}
@@ -462,6 +460,12 @@ export function EntriesPanel({
               {formatIsoDatePtBr(activeWindow.endDate)}
             </strong>
             .
+          </p>
+        ) : (
+          <p className="window-preview">
+            Exibindo <strong>Lançamentos</strong> de todos os{" "}
+            <strong>Meses Financeiros</strong>. Selecione um mês ou clique em{" "}
+            <strong>Limpar filtros</strong> para voltar ao mês atual.
           </p>
         )}
 

@@ -216,7 +216,21 @@ describe("Dashboard UI", () => {
     expect(within(kpiSection).getByText("R$ 3.400,00")).toBeInTheDocument();
     expect(within(kpiSection).getByText("12%")).toBeInTheDocument();
 
-    // Clear and navigate to previous Mês Financeiro (2026-02) via "Mês anterior" button
+    // Filter by Pessoa = "Não atribuído" -> only unassigned entry (R$ 150,00, 3%)
+    await user.selectOptions(personSelect, "__unassigned__");
+    expect(await within(kpiSection).findByText("R$ 150,00")).toBeInTheDocument();
+    expect(within(kpiSection).getByText("3%")).toBeInTheDocument();
+    const unassignedPersonList = screen.getByRole("list", {
+      name: /gastos por pessoa/i,
+    });
+    expect(
+      within(unassignedPersonList).getByText("Não atribuído"),
+    ).toBeInTheDocument();
+    expect(
+      within(unassignedPersonList).queryByText("Maria"),
+    ).not.toBeInTheDocument();
+
+    // Clear and navigate to previous Mês Financeiro (2026-02) via "Mês anterior", then back via "Próximo mês" and again to 2026-02
     await user.click(screen.getByRole("button", { name: /limpar filtros/i }));
     await user.click(screen.getByRole("button", { name: /mês anterior/i }));
     expect(
@@ -225,6 +239,15 @@ describe("Dashboard UI", () => {
     expect(await within(kpiSection).findByText("R$ 3.000,00")).toBeInTheDocument();
     expect(within(kpiSection).getByText("R$ 500,00")).toBeInTheDocument();
     expect(within(kpiSection).getByText("R$ 2.500,00")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /próximo mês/i }));
+    expect(
+      await screen.findByText(/10\/03\/2026 até 09\/04\/2026/i),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /mês anterior/i }));
+    expect(
+      await screen.findByText(/10\/02\/2026 até 09\/03\/2026/i),
+    ).toBeInTheDocument();
 
     // Quick link to Metas opens Metas on the same Mês Financeiro (2026-02)
     await user.click(screen.getByRole("button", { name: /gerenciar metas/i }));
@@ -312,6 +335,9 @@ describe("Dashboard UI", () => {
       await screen.findByRole("heading", { name: /^lançamentos$/i }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/^classificação$/i)).toHaveValue("pending");
+    expect(
+      screen.getByText(/para voltar ao mês atual/i),
+    ).toBeInTheDocument();
     const allPendingList = await screen.findByRole("list", {
       name: /lista de lançamentos/i,
     });
@@ -321,6 +347,13 @@ describe("Dashboard UI", () => {
     expect(
       within(allPendingList).getByText("Pendente antigo janeiro"),
     ).toBeInTheDocument();
+
+    // Clicking "Limpar filtros" restores the current Mês Financeiro and re-enables month navigation
+    await user.click(screen.getByRole("button", { name: /limpar filtros/i }));
+    expect(screen.getByLabelText(/^mês financeiro$/i)).not.toHaveValue("");
+    expect(
+      screen.getByRole("button", { name: /mês anterior/i }),
+    ).toBeEnabled();
   });
 
   it("shows clear empty income state with shortcut to Área do Usuário and isolates Dashboard data between Usuários", async () => {
@@ -375,7 +408,7 @@ describe("Dashboard UI", () => {
     await user.click(
       screen.getByRole("button", { name: /salvar alterações/i }),
     );
-    await screen.findByRole("status");
+    await screen.findByText(/dados do usuário atualizados com sucesso/i);
 
     await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
     fireEvent.change(await screen.findByLabelText(/^mês financeiro$/i), {

@@ -7,7 +7,7 @@ import { formatCentsAsBrl } from "./brl";
 import { formatReferenceMonthShortPtBr } from "./dates";
 import { formatPercentPtBr } from "./percent";
 
-const CATEGORY_PALETTE = [
+const BREAKDOWN_PALETTE = [
   "#0f766e",
   "#2563eb",
   "#d97706",
@@ -19,29 +19,17 @@ const CATEGORY_PALETTE = [
 ] as const;
 
 const UNASSIGNED_COLOR = "#64748b";
+const MIN_NON_ZERO_BAR_HEIGHT_PX = 2;
 
-function getCategoryColor(
-  item: DashboardCategoryBreakdownItem,
-  index: number,
-): string {
-  if (item.categoryId === null) {
+function getBreakdownColor(id: string | null, index: number): string {
+  if (id === null) {
     return UNASSIGNED_COLOR;
   }
-  return CATEGORY_PALETTE[index % CATEGORY_PALETTE.length]!;
-}
-
-function getPersonColor(
-  item: DashboardPersonBreakdownItem,
-  index: number,
-): string {
-  if (item.personId === null) {
-    return UNASSIGNED_COLOR;
-  }
-  return CATEGORY_PALETTE[index % CATEGORY_PALETTE.length]!;
+  return BREAKDOWN_PALETTE[index % BREAKDOWN_PALETTE.length]!;
 }
 
 function formatEntryCountPtBr(count: number): string {
-  return count === 1 ? "1 lançamento" : `${count} lançamentos`;
+  return count === 1 ? "1 Lançamento" : `${count} Lançamentos`;
 }
 
 function formatCompactAxisBrl(cents: number): string {
@@ -57,6 +45,64 @@ function formatCompactAxisBrl(cents: number): string {
     return `R$ ${formatted}k`;
   }
   return `R$ ${Math.round(reais)}`;
+}
+
+interface BreakdownRowItem {
+  readonly key: string;
+  readonly id: string | null;
+  readonly label: string;
+  readonly badge?: string;
+  readonly totalCents: number;
+  readonly sharePercent: number;
+  readonly entriesCount: number;
+}
+
+interface BreakdownListProps {
+  readonly ariaLabel: string;
+  readonly items: readonly BreakdownRowItem[];
+}
+
+function BreakdownList({ ariaLabel, items }: BreakdownListProps) {
+  return (
+    <ul className="breakdown-list" aria-label={ariaLabel}>
+      {items.map((item, index) => {
+        const color = getBreakdownColor(item.id, index);
+        const barWidth = Math.min(100, Math.max(0, item.sharePercent));
+        return (
+          <li key={item.key} className="breakdown-item">
+            <div className="breakdown-item-row">
+              <div className="breakdown-label-group">
+                <span
+                  className="breakdown-swatch"
+                  style={{ backgroundColor: color }}
+                  aria-hidden="true"
+                />
+                <span className="breakdown-name">{item.label}</span>
+                {item.badge && (
+                  <span className="pending-badge">{item.badge}</span>
+                )}
+                <span className="breakdown-count">
+                  {formatEntryCountPtBr(item.entriesCount)}
+                </span>
+              </div>
+              <div className="breakdown-values">
+                <strong>{formatCentsAsBrl(item.totalCents)}</strong>
+                <span className="breakdown-percent">
+                  {formatPercentPtBr(item.sharePercent)}
+                </span>
+              </div>
+            </div>
+            <div className="breakdown-bar-track" aria-hidden="true">
+              <div
+                className="breakdown-bar-fill"
+                style={{ width: `${barWidth}%`, backgroundColor: color }}
+              />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 interface CategoryBreakdownChartProps {
@@ -81,12 +127,21 @@ export function CategoryBreakdownChart({
       accumulatedRatio += ratio;
       return {
         key: item.categoryId ?? "__uncategorized__",
-        color: getCategoryColor(item, index),
+        color: getBreakdownColor(item.categoryId, index),
         strokeLength,
         offset,
       };
     });
   })();
+
+  const breakdownRows: BreakdownRowItem[] = items.map((item) => ({
+    key: item.categoryId ?? "__uncategorized__",
+    id: item.categoryId,
+    label: item.categoryName,
+    totalCents: item.totalCents,
+    sharePercent: item.sharePercent,
+    entriesCount: item.entriesCount,
+  }));
 
   return (
     <section className="panel" aria-labelledby="dashboard-category-heading">
@@ -99,7 +154,7 @@ export function CategoryBreakdownChart({
 
       {items.length === 0 ? (
         <p className="muted-text">
-          Nenhuma despesa registrada neste Mês Financeiro para os filtros
+          Nenhum Lançamento de saída neste Mês Financeiro para os filtros
           selecionados.
         </p>
       ) : (
@@ -137,49 +192,10 @@ export function CategoryBreakdownChart({
             </div>
           </div>
 
-          <ul
-            className="breakdown-list"
-            aria-label="Gastos por Categoria"
-          >
-            {items.map((item, index) => {
-              const color = getCategoryColor(item, index);
-              const barWidth = Math.min(100, Math.max(0, item.sharePercent));
-              return (
-                <li
-                  key={item.categoryId ?? "__uncategorized__"}
-                  className="breakdown-item"
-                >
-                  <div className="breakdown-item-row">
-                    <div className="breakdown-label-group">
-                      <span
-                        className="breakdown-swatch"
-                        style={{ backgroundColor: color }}
-                        aria-hidden="true"
-                      />
-                      <span className="breakdown-name">
-                        {item.categoryName}
-                      </span>
-                      <span className="breakdown-count">
-                        {formatEntryCountPtBr(item.entriesCount)}
-                      </span>
-                    </div>
-                    <div className="breakdown-values">
-                      <strong>{formatCentsAsBrl(item.totalCents)}</strong>
-                      <span className="breakdown-percent">
-                        {formatPercentPtBr(item.sharePercent)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="breakdown-bar-track" aria-hidden="true">
-                    <div
-                      className="breakdown-bar-fill"
-                      style={{ width: `${barWidth}%`, backgroundColor: color }}
-                    />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <BreakdownList
+            ariaLabel="Gastos por Categoria"
+            items={breakdownRows}
+          />
         </div>
       )}
     </section>
@@ -191,6 +207,16 @@ interface PersonBreakdownChartProps {
 }
 
 export function PersonBreakdownChart({ items }: PersonBreakdownChartProps) {
+  const breakdownRows: BreakdownRowItem[] = items.map((item) => ({
+    key: item.personId ?? "__unassigned__",
+    id: item.personId,
+    label: item.personName,
+    badge: item.personId === null ? "Sem atribuição" : undefined,
+    totalCents: item.totalCents,
+    sharePercent: item.sharePercent,
+    entriesCount: item.entriesCount,
+  }));
+
   return (
     <section className="panel" aria-labelledby="dashboard-person-heading">
       <div className="panel-header panel-header--spread">
@@ -202,51 +228,11 @@ export function PersonBreakdownChart({ items }: PersonBreakdownChartProps) {
 
       {items.length === 0 ? (
         <p className="muted-text">
-          Nenhuma despesa registrada neste Mês Financeiro para os filtros
+          Nenhum Lançamento de saída neste Mês Financeiro para os filtros
           selecionados.
         </p>
       ) : (
-        <ul className="breakdown-list" aria-label="Gastos por Pessoa">
-          {items.map((item, index) => {
-            const color = getPersonColor(item, index);
-            const barWidth = Math.min(100, Math.max(0, item.sharePercent));
-            return (
-              <li
-                key={item.personId ?? "__unassigned__"}
-                className="breakdown-item"
-              >
-                <div className="breakdown-item-row">
-                  <div className="breakdown-label-group">
-                    <span
-                      className="breakdown-swatch"
-                      style={{ backgroundColor: color }}
-                      aria-hidden="true"
-                    />
-                    <span className="breakdown-name">{item.personName}</span>
-                    {item.personId === null && (
-                      <span className="pending-badge">Sem atribuição</span>
-                    )}
-                    <span className="breakdown-count">
-                      {formatEntryCountPtBr(item.entriesCount)}
-                    </span>
-                  </div>
-                  <div className="breakdown-values">
-                    <strong>{formatCentsAsBrl(item.totalCents)}</strong>
-                    <span className="breakdown-percent">
-                      {formatPercentPtBr(item.sharePercent)}
-                    </span>
-                  </div>
-                </div>
-                <div className="breakdown-bar-track" aria-hidden="true">
-                  <div
-                    className="breakdown-bar-fill"
-                    style={{ width: `${barWidth}%`, backgroundColor: color }}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <BreakdownList ariaLabel="Gastos por Pessoa" items={breakdownRows} />
       )}
     </section>
   );
@@ -338,10 +324,18 @@ export function MonthlyEvolutionChart({
           {points.map((point, index) => {
             const groupX = padLeft + index * groupWidth;
             const centerX = groupX + groupWidth / 2;
-            const incomeHeight =
+            const rawIncomeHeight =
               maxCents > 0 ? (point.incomeCents / scaleMax) * plotHeight : 0;
-            const expenseHeight =
+            const rawExpenseHeight =
               maxCents > 0 ? (point.expensesCents / scaleMax) * plotHeight : 0;
+            const incomeHeight =
+              point.incomeCents > 0
+                ? Math.max(rawIncomeHeight, MIN_NON_ZERO_BAR_HEIGHT_PX)
+                : 0;
+            const expenseHeight =
+              point.expensesCents > 0
+                ? Math.max(rawExpenseHeight, MIN_NON_ZERO_BAR_HEIGHT_PX)
+                : 0;
             const incomeX = centerX - barWidth - barGap / 2;
             const expenseX = centerX + barGap / 2;
             const baseY = padTop + plotHeight;
@@ -366,7 +360,7 @@ export function MonthlyEvolutionChart({
                   x={incomeX}
                   y={baseY - incomeHeight}
                   width={barWidth}
-                  height={Math.max(incomeHeight, point.incomeCents > 0 ? 2 : 0)}
+                  height={incomeHeight}
                   rx="4"
                   fill="#0f766e"
                 >
@@ -376,10 +370,7 @@ export function MonthlyEvolutionChart({
                   x={expenseX}
                   y={baseY - expenseHeight}
                   width={barWidth}
-                  height={Math.max(
-                    expenseHeight,
-                    point.expensesCents > 0 ? 2 : 0,
-                  )}
+                  height={expenseHeight}
                   rx="4"
                   fill="#dc2626"
                 >

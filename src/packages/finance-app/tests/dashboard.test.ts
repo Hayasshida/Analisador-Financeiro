@@ -46,6 +46,15 @@ describe("Dashboard domain aggregations", () => {
       accountType: "savings",
       initialBalanceCents: 90_000,
     });
+    // Historical entry in archivedAccount (created before archiving):
+    // affects archivedAccount balance (90_000 - 15_000 = 75_000) AND stays in 2026-03 history,
+    // while archivedAccount itself is excluded from unfiltered active totalBalanceCents.
+    await app.entries.create({
+      bankAccountId: archivedAccount.id,
+      amountCents: -15_000,
+      occurredOn: "2026-03-18",
+      description: "Despesa histórica conta arquivada",
+    });
     await app.bankAccounts.archive(archivedAccount.id);
 
     // Before window (2026-03-09): affects checking balance (+500), NOT 2026-03 monthly totals
@@ -86,9 +95,9 @@ describe("Dashboard domain aggregations", () => {
 
     // Checking current balance = 100_000 + 50_000 + 400_000 - 125_000 = 425_000
     // Card current balance = -20_000 - 40_000 - 10_000 = -70_000
-    // Active total balance (excludes archivedAccount 90_000) = 425_000 - 70_000 = 355_000
-    // 2026-03 income = 400_000; expenses = 165_000; netResult = 235_000
-    // Income commitment = 165_000 / 500_000 = 33%
+    // Active total balance (excludes archivedAccount 75_000) = 425_000 - 70_000 = 355_000
+    // 2026-03 income = 400_000; expenses = 125_000 + 40_000 + 15_000 = 180_000; netResult = 220_000
+    // Income commitment = 180_000 / 500_000 = 36%
     const summary = await app.dashboard.getSummary({
       referenceMonth: "2026-03",
     });
@@ -101,10 +110,10 @@ describe("Dashboard domain aggregations", () => {
     });
     expect(summary.totalBalanceCents).toBe(355_000);
     expect(summary.incomeCents).toBe(400_000);
-    expect(summary.expensesCents).toBe(165_000);
-    expect(summary.netResultCents).toBe(235_000);
+    expect(summary.expensesCents).toBe(180_000);
+    expect(summary.netResultCents).toBe(220_000);
     expect(summary.expectedMonthlyIncomeCents).toBe(500_000);
-    expect(summary.incomeCommitmentPercent).toBe(33);
+    expect(summary.incomeCommitmentPercent).toBe(36);
 
     // Filtered by card only: balance = -70_000, income = 0, expenses = 40_000, net = -40_000, commitment = 8%
     const cardSummary = await app.dashboard.getSummary({
@@ -117,12 +126,25 @@ describe("Dashboard domain aggregations", () => {
     expect(cardSummary.netResultCents).toBe(-40_000);
     expect(cardSummary.incomeCommitmentPercent).toBe(8);
 
-    // Explicitly filtering an archived account shows its own balance
+    // Explicitly filtering an archived account shows its own balance and expenses
     const archivedSummary = await app.dashboard.getSummary({
       referenceMonth: "2026-03",
       bankAccountId: archivedAccount.id,
     });
-    expect(archivedSummary.totalBalanceCents).toBe(90_000);
+    expect(archivedSummary.totalBalanceCents).toBe(75_000);
+    expect(archivedSummary.expensesCents).toBe(15_000);
+
+    // Zero expectedMonthlyIncomeCents avoids division by zero and returns null percent
+    await app.user.updateProfile({
+      name: "Ana Silva",
+      expectedMonthlyIncomeCents: 0,
+      financialMonthStartDay: 10,
+    });
+    const zeroIncomeSummary = await app.dashboard.getSummary({
+      referenceMonth: "2026-03",
+    });
+    expect(zeroIncomeSummary.expectedMonthlyIncomeCents).toBe(0);
+    expect(zeroIncomeSummary.incomeCommitmentPercent).toBeNull();
 
     // Clearing expectedMonthlyIncomeCents returns null incomeCommitmentPercent
     await app.user.updateProfile({

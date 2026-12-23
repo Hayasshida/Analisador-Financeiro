@@ -74,12 +74,6 @@ export function AuthenticatedShell({
     setActiveSection("goals");
   }
 
-  function handleOpenUserArea() {
-    setEntriesInitialFilter(null);
-    setGoalsInitialMonth(undefined);
-    setActiveSection("user-area");
-  }
-
   return (
     <div className="shell-layout">
       <header className="shell-topbar">
@@ -133,7 +127,7 @@ export function AuthenticatedShell({
             user={user}
             onOpenPendingEntries={handleOpenPendingEntries}
             onOpenGoals={handleOpenGoals}
-            onOpenUserArea={handleOpenUserArea}
+            onOpenUserArea={() => handleSelectNavSection("user-area")}
           />
         ) : activeSection === "entries" ? (
           <EntriesPanel

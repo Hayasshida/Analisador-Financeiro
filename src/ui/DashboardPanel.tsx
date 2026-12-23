@@ -20,9 +20,11 @@ import {
 import { DashboardGoalsSummarySection } from "./DashboardGoalsSummarySection";
 import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
 import { getErrorMessage } from "./error-message";
+import {
+  decodeTriStateFilter,
+  UNASSIGNED_FILTER_VALUE,
+} from "./filter-values";
 import { formatPercentPtBr } from "./percent";
-
-const UNASSIGNED_PERSON_FILTER_VALUE = "__unassigned__";
 
 export interface DashboardPendingNavigationPreset {
   readonly referenceMonth: string;
@@ -47,22 +49,21 @@ interface DashboardFilterState {
   readonly personFilter: string;
 }
 
-function decodePersonFilter(raw: string): string | null | undefined {
-  if (raw === "") {
-    return undefined;
-  }
-  if (raw === UNASSIGNED_PERSON_FILTER_VALUE) {
-    return null;
-  }
-  return raw;
+interface ResolvedDashboardState {
+  readonly summary: DashboardSummary;
+  readonly bankAccountId: string;
 }
 
 function buildDashboardQuery(filters: DashboardFilterState): DashboardQuery {
   return {
     referenceMonth: filters.referenceMonth,
     bankAccountId: filters.bankAccountId || undefined,
-    personId: decodePersonFilter(filters.personFilter),
+    personId: decodeTriStateFilter(filters.personFilter),
   };
+}
+
+function formatPendingCountPhrase(count: number): string {
+  return count === 1 ? "1 pendente" : `${count} pendentes`;
 }
 
 function getCommitmentToneClass(percent: number): string {
@@ -97,7 +98,7 @@ export function DashboardPanel({
     personFilter: "",
   }));
 
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [resolved, setResolved] = useState<ResolvedDashboardState | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -112,15 +113,16 @@ export function DashboardPanel({
     }
   }, [filters.referenceMonth, user.financialMonthStartDay]);
 
-  const selectedAccountName = useMemo(() => {
-    if (!filters.bankAccountId) {
+  const resolvedAccountName = useMemo(() => {
+    const accountId = resolved?.bankAccountId ?? "";
+    if (!accountId) {
       return null;
     }
-    const found = accounts.find(
-      (account) => account.id === filters.bankAccountId,
-    );
+    const found = accounts.find((account) => account.id === accountId);
     return found ? formatBankAccountLabel(found) : "Conta Bancária selecionada";
-  }, [accounts, filters.bankAccountId]);
+  }, [accounts, resolved?.bankAccountId]);
+
+  const summary = resolved?.summary ?? null;
 
   const hasSecondaryFilters =
     filters.bankAccountId !== "" || filters.personFilter !== "";
@@ -158,6 +160,7 @@ export function DashboardPanel({
   useEffect(() => {
     let active = true;
     setLoadError(null);
+    void user.expectedMonthlyIncomeCents;
 
     if (!activeWindow) {
       return () => {
@@ -169,12 +172,16 @@ export function DashboardPanel({
       ...filters,
       referenceMonth: activeWindow.referenceMonth,
     });
+    const requestedBankAccountId = filters.bankAccountId;
 
     app.dashboard
       .getSummary(query)
       .then((loaded) => {
         if (active) {
-          setSummary(loaded);
+          setResolved({
+            summary: loaded,
+            bankAccountId: requestedBankAccountId,
+          });
           setHasLoaded(true);
         }
       })
@@ -188,7 +195,7 @@ export function DashboardPanel({
     return () => {
       active = false;
     };
-  }, [app, activeWindow, filters]);
+  }, [app, activeWindow, filters, user.expectedMonthlyIncomeCents]);
 
   function handleShiftMonth(delta: number) {
     if (!activeWindow) {
@@ -331,9 +338,7 @@ export function DashboardPanel({
                 }
               >
                 <option value="">Todas as Pessoas</option>
-                <option value={UNASSIGNED_PERSON_FILTER_VALUE}>
-                  Não atribuído
-                </option>
+                <option value={UNASSIGNED_FILTER_VALUE}>Não atribuído</option>
                 {people.map((person) => (
                   <option key={person.id} value={person.id}>
                     {person.name}
@@ -399,10 +404,10 @@ export function DashboardPanel({
                 {summary.pendingEntriesCount > 0
                   ? summary.totalPendingEntriesCount >
                     summary.pendingEntriesCount
-                    ? `Sem Pessoa ou sem Categoria neste recorte (${summary.totalPendingEntriesCount} pendentes no total).`
+                    ? `Sem Pessoa ou sem Categoria neste recorte (${formatPendingCountPhrase(summary.totalPendingEntriesCount)} no total).`
                     : "Sem Pessoa ou sem Categoria no Mês Financeiro e filtros selecionados."
                   : summary.totalPendingEntriesCount > 0
-                    ? `Nenhum pendente neste recorte, mas há ${summary.totalPendingEntriesCount} pendentes em outros períodos ou filtros.`
+                    ? `Nenhum pendente neste recorte, mas há ${formatPendingCountPhrase(summary.totalPendingEntriesCount)} em outros períodos ou filtros.`
                     : "Todos os seus Lançamentos possuem Pessoa e Categoria atribuídas."}
               </p>
             </div>
@@ -452,7 +457,7 @@ export function DashboardPanel({
                 {formatCentsAsBrl(summary.totalBalanceCents)}
               </strong>
               <span className="kpi-caption">
-                {selectedAccountName ?? "Contas Bancárias ativas"}
+                {resolvedAccountName ?? "Contas Bancárias ativas"}
               </span>
             </article>
 

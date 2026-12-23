@@ -5,6 +5,7 @@ import {
   getFinancialMonthWindow,
 } from "./financial-month";
 import { compareByNamePtBr } from "./named-entity-service";
+import { roundPercentOneDecimal } from "./percent";
 import type {
   App,
   CreateGoalContributionInput,
@@ -120,10 +121,6 @@ function mapContributionRow(row: ContributionRow): GoalContribution {
     note: row.note,
     createdAt: row.created_at,
   };
-}
-
-function roundPercentOneDecimal(numerator: number, denominator: number): number {
-  return Math.round((numerator / denominator) * 1000) / 10;
 }
 
 function resolveMonthlyLimitStatus(
