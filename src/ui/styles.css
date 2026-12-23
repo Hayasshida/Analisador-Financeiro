@@ -157,13 +157,13 @@ body {
   transition: background-color 0.15s ease;
 }
 
-.primary-button:hover:not(:disabled) {
-  background: #115e59;
-}
-
 .primary-button:disabled {
   opacity: 0.65;
   cursor: not-allowed;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: #115e59;
 }
 
 .secondary-button {
@@ -574,14 +574,14 @@ body {
   cursor: pointer;
 }
 
-.danger-button:hover:not(:disabled) {
-  background: #fee2e2;
-}
-
 .danger-button:disabled,
 .secondary-button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.danger-button:hover:not(:disabled) {
+  background: #fee2e2;
 }
 
 .confirm-delete-bar {

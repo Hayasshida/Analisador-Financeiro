@@ -8,9 +8,10 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "lint:boundaries": "depcruise src",
+    "lint:css": "stylelint \"src/**/*.css\"",
     "lint:hooks": "biome lint src",
     "lint:unused": "knip",
-    "check": "npm run typecheck && npm run lint:boundaries && npm run lint:hooks && npm run lint:unused",
+    "check": "npm run typecheck && npm run lint:boundaries && npm run lint:css && npm run lint:hooks && npm run lint:unused",
     "test": "vitest run",
     "test:watch": "vitest",
     "tauri": "tauri"
@@ -34,6 +35,7 @@
     "dependency-cruiser": "^18.9.1",
     "jsdom": "^26.1.0",
     "knip": "^6.57.0",
+    "stylelint": "^18.2.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^3.1.4"
