@@ -19,7 +19,7 @@ interface NamedEntityRow {
 export interface NamedEntityServiceConfig {
   readonly table: "people" | "categories";
   readonly uniqueConstraintTarget: "people.name" | "categories.name";
-  readonly entryForeignKeyColumn: "person_id" | "category_id";
+  readonly foreignKeyColumn: "person_id" | "category_id";
   readonly messages: {
     readonly requiredName: string;
     readonly alreadyExists: string;
@@ -68,8 +68,7 @@ export function createNamedEntityService(
   requireCurrentUser: () => User,
   config: NamedEntityServiceConfig,
 ): NamedEntityService<NamedEntityRecord> {
-  const { table, uniqueConstraintTarget, entryForeignKeyColumn, messages } =
-    config;
+  const { table, uniqueConstraintTarget, foreignKeyColumn, messages } = config;
 
   function normalizeName(rawName: string): string {
     const name = rawName.trim();
@@ -213,13 +212,13 @@ export function createNamedEntityService(
         db.select<{ count: number }>(
           `SELECT COUNT(*) AS count
            FROM entries
-           WHERE user_id = $1 AND ${entryForeignKeyColumn} = $2`,
+           WHERE user_id = $1 AND ${foreignKeyColumn} = $2`,
           [user.id, id],
         ),
         db.select<{ count: number }>(
           `SELECT COUNT(*) AS count
            FROM goals
-           WHERE user_id = $1 AND ${entryForeignKeyColumn} = $2`,
+           WHERE user_id = $1 AND ${foreignKeyColumn} = $2`,
           [user.id, id],
         ),
       ]);

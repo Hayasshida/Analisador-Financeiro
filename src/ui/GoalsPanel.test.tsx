@@ -116,7 +116,7 @@ describe("Metas UI", () => {
     const targetInput =
       within(limitsSection).getByLabelText(/valor limite \(r\$\)/i);
     await user.clear(nameInput);
-    await user.type(nameInput, "Teto Alimentação");
+    await user.type(nameInput, "Limite Alimentação");
     await user.clear(targetInput);
     await user.type(targetInput, "600,00");
     await user.selectOptions(categorySelect, alimentacao.id);
@@ -147,7 +147,7 @@ describe("Metas UI", () => {
     });
 
     const foodCard = (
-      await within(limitsList).findByText("Teto Alimentação")
+      await within(limitsList).findByText("Limite Alimentação")
     ).closest("li")!;
     expect(within(foodCard).getByText(/estourado/i)).toBeInTheDocument();
     expect(within(foodCard).getByText("R$ 650,00")).toBeInTheDocument();
@@ -164,11 +164,11 @@ describe("Metas UI", () => {
     expect(within(mariaFoodCard).getByText("R$ 50,00")).toBeInTheDocument();
     expect(within(mariaFoodCard).getByText("90%")).toBeInTheDocument();
 
-    // Edit "Teto Alimentação" -> increase limit to R$ 1.000,00 (65% -> Dentro do limite)
+    // Edit "Limite Alimentação" -> increase limit to R$ 1.000,00 (65% -> Dentro do limite)
     await user.click(
       within(foodCard).getByRole("button", { name: /^editar$/i }),
     );
-    expect(nameInput).toHaveValue("Teto Alimentação");
+    expect(nameInput).toHaveValue("Limite Alimentação");
     await user.clear(targetInput);
     await user.type(targetInput, "1.000,00");
     await user.click(
@@ -179,7 +179,7 @@ describe("Metas UI", () => {
     );
 
     const updatedFoodCard = (
-      await within(limitsList).findByText("Teto Alimentação")
+      await within(limitsList).findByText("Limite Alimentação")
     ).closest("li")!;
     expect(
       within(updatedFoodCard).getByText(/dentro do limite/i),
@@ -267,7 +267,7 @@ describe("Metas UI", () => {
     await user.click(
       within(goalCard).getByRole("button", { name: /registrar aporte/i }),
     );
-    expect(await within(savingsSection).findByRole("status")).toHaveTextContent(
+    expect(await within(goalCard).findByRole("status")).toHaveTextContent(
       /aporte registrado/i,
     );
 
@@ -322,9 +322,9 @@ describe("Metas UI", () => {
     await user.click(
       within(contribItem).getByRole("button", { name: /confirmar exclusão/i }),
     );
-    expect(
-      await within(reloadedSavings).findByRole("status"),
-    ).toHaveTextContent(/aporte excluído/i);
+    expect(await within(cardAgain).findByRole("status")).toHaveTextContent(
+      /aporte excluído/i,
+    );
     expect(within(cardAgain).getByText("0%")).toBeInTheDocument();
 
     // Edit Objetivo
@@ -342,8 +342,10 @@ describe("Metas UI", () => {
       }),
     );
     expect(
-      await within(reloadedSavings).findByRole("status"),
-    ).toHaveTextContent(/objetivo de economia atualizado/i);
+      await within(reloadedSavings).findByText(
+        /objetivo de economia atualizado/i,
+      ),
+    ).toBeInTheDocument();
     expect(
       within(reloadedList).getByText("Viagem Europa"),
     ).toBeInTheDocument();

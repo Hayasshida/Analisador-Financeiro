@@ -13,10 +13,11 @@ import {
 import {
   formatCentsAsBrl,
   formatCentsForInput,
-  parseOptionalNonNegativeBrlCents,
+  parsePositiveBrlCents,
 } from "./brl";
 import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
 import { getErrorMessage } from "./error-message";
+import { formatPercentPtBr } from "./percent";
 
 interface MonthlyLimitFormValues {
   readonly name: string;
@@ -37,10 +38,6 @@ const STATUS_LABELS: Record<MonthlyLimitStatus, string> = {
   near_limit: "Próximo do limite",
   exceeded: "Estourado",
 };
-
-export function formatPercentPtBr(value: number): string {
-  return `${String(value).replace(".", ",")}%`;
-}
 
 interface MonthlyLimitsSectionProps {
   readonly app: App;
@@ -175,14 +172,8 @@ export function MonthlyLimitsSection({
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    const parsedTarget = parseOptionalNonNegativeBrlCents(
-      formValues.targetInput,
-    );
-    if (
-      !parsedTarget.ok ||
-      parsedTarget.value === null ||
-      parsedTarget.value <= 0
-    ) {
+    const targetCents = parsePositiveBrlCents(formValues.targetInput);
+    if (targetCents === null) {
       setErrorMessage(
         "Informe um valor limite válido maior que R$ 0,00 (ex.: 600,00).",
       );
@@ -191,7 +182,7 @@ export function MonthlyLimitsSection({
 
     const payload = {
       name: formValues.name,
-      targetCents: parsedTarget.value,
+      targetCents,
       categoryId: formValues.categoryId || null,
       personId: formValues.personId || null,
     };
@@ -251,7 +242,11 @@ export function MonthlyLimitsSection({
               id="goals-filter-month"
               type="month"
               value={referenceMonth}
-              onChange={(event) => setReferenceMonth(event.target.value)}
+              onChange={(event) => {
+                if (event.target.value) {
+                  setReferenceMonth(event.target.value);
+                }
+              }}
               disabled={busy}
             />
           </div>
@@ -267,7 +262,7 @@ export function MonthlyLimitsSection({
       </div>
 
       <p className="panel-description">
-        Defina tetos de despesas para o <strong>Mês Financeiro</strong> — gerais
+        Defina limites de gasto para o <strong>Mês Financeiro</strong> — gerais
         ou filtrados por <strong>Categoria</strong> e/ou <strong>Pessoa</strong>{" "}
         — apurados automaticamente a partir dos seus <strong>Lançamentos</strong>.
       </p>
@@ -291,7 +286,7 @@ export function MonthlyLimitsSection({
             <input
               id="monthly-limit-name"
               type="text"
-              placeholder="Ex.: Teto Alimentação, Despesas Gerais"
+              placeholder="Ex.: Limite Alimentação, Limite Geral"
               value={formValues.name}
               onChange={(event) =>
                 setFormValues((current) => ({

@@ -244,17 +244,18 @@ export function createGoalService(
     return rows[0] ?? null;
   }
 
-  async function requireSavingsGoalRowForUser(
+  async function requireGoalRowForUser(
     executor: SqlExecutor,
     userId: string,
     goalId: string,
+    expectedType: GoalType,
     mismatchMessage: string,
   ): Promise<GoalRow> {
     const existing = await findGoalRowForUser(executor, userId, goalId);
     if (!existing) {
       throw goalNotFoundError();
     }
-    if (existing.type !== "savings_goal") {
+    if (existing.type !== expectedType) {
       throw new AppError("VALIDATION_ERROR", mismatchMessage);
     }
     return existing;
@@ -277,6 +278,28 @@ export function createGoalService(
     if (rows.length === 0) {
       throw new AppError("NOT_FOUND", notFoundMessage);
     }
+  }
+
+  async function assertMonthlyLimitLinksForUser(
+    executor: SqlExecutor,
+    userId: string,
+    categoryId: string | null,
+    personId: string | null,
+  ): Promise<void> {
+    await assertOptionalLinkedEntityForUser(
+      executor,
+      userId,
+      categoryId,
+      "categories",
+      "Categoria não encontrada.",
+    );
+    await assertOptionalLinkedEntityForUser(
+      executor,
+      userId,
+      personId,
+      "people",
+      "Pessoa não encontrada.",
+    );
   }
 
   return {
@@ -348,19 +371,11 @@ export function createGoalService(
       const now = new Date().toISOString();
 
       return db.transaction(async (tx) => {
-        await assertOptionalLinkedEntityForUser(
+        await assertMonthlyLimitLinksForUser(
           tx,
           user.id,
           validated.categoryId,
-          "categories",
-          "Categoria não encontrada.",
-        );
-        await assertOptionalLinkedEntityForUser(
-          tx,
-          user.id,
           validated.personId,
-          "people",
-          "Pessoa não encontrada.",
         );
 
         await tx.execute(
@@ -399,30 +414,19 @@ export function createGoalService(
       const now = new Date().toISOString();
 
       return db.transaction(async (tx) => {
-        const existing = await findGoalRowForUser(tx, user.id, id);
-        if (!existing) {
-          throw goalNotFoundError();
-        }
-        if (existing.type !== "monthly_limit") {
-          throw new AppError(
-            "VALIDATION_ERROR",
-            "A Meta informada não é um Limite de Gasto Mensal.",
-          );
-        }
+        await requireGoalRowForUser(
+          tx,
+          user.id,
+          id,
+          "monthly_limit",
+          "A Meta informada não é um Limite de Gasto Mensal.",
+        );
 
-        await assertOptionalLinkedEntityForUser(
+        await assertMonthlyLimitLinksForUser(
           tx,
           user.id,
           validated.categoryId,
-          "categories",
-          "Categoria não encontrada.",
-        );
-        await assertOptionalLinkedEntityForUser(
-          tx,
-          user.id,
           validated.personId,
-          "people",
-          "Pessoa não encontrada.",
         );
 
         await tx.execute(
@@ -551,10 +555,11 @@ export function createGoalService(
       const now = new Date().toISOString();
 
       return db.transaction(async (tx) => {
-        await requireSavingsGoalRowForUser(
+        await requireGoalRowForUser(
           tx,
           user.id,
           id,
+          "savings_goal",
           "A Meta informada não é um Objetivo de Economia.",
         );
 
@@ -597,10 +602,11 @@ export function createGoalService(
 
     async listContributions(goalId: string): Promise<GoalContribution[]> {
       const user = requireCurrentUser();
-      await requireSavingsGoalRowForUser(
+      await requireGoalRowForUser(
         db,
         user.id,
         goalId,
+        "savings_goal",
         "Aportes existem apenas para Objetivos de Economia.",
       );
 
@@ -624,10 +630,11 @@ export function createGoalService(
       const now = new Date().toISOString();
 
       return db.transaction(async (tx) => {
-        await requireSavingsGoalRowForUser(
+        await requireGoalRowForUser(
           tx,
           user.id,
           goalId,
+          "savings_goal",
           "Aportes só podem ser registrados em Objetivos de Economia.",
         );
 
