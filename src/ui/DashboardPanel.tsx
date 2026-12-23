@@ -551,7 +551,9 @@ export function DashboardPanel({
 
           <DashboardGoalsSummarySection
             goals={summary.goals}
-            referenceMonth={summary.window.referenceMonth}
+            referenceMonth={
+              activeWindow?.referenceMonth ?? summary.window.referenceMonth
+            }
             onOpenGoals={onOpenGoals}
           />
         </>

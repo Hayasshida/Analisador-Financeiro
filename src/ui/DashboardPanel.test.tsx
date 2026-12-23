@@ -139,7 +139,10 @@ describe("Dashboard UI", () => {
     const kpiSection = await screen.findByLabelText(
       /indicadores financeiros do mês financeiro/i,
     );
-    expect(await within(kpiSection).findByText("R$ 6.500,00")).toBeInTheDocument();
+    expect(
+      await within(kpiSection).findByText("Entradas em 2026-03"),
+    ).toBeInTheDocument();
+    expect(within(kpiSection).getByText("R$ 6.500,00")).toBeInTheDocument();
     expect(within(kpiSection).getByText("R$ 4.000,00")).toBeInTheDocument();
     expect(within(kpiSection).getByText("R$ 1.000,00")).toBeInTheDocument();
     expect(within(kpiSection).getByText("R$ 3.000,00")).toBeInTheDocument();
@@ -235,17 +238,20 @@ describe("Dashboard UI", () => {
     expect(
       await screen.findByText(/10\/02\/2026 até 09\/03\/2026/i),
     ).toBeInTheDocument();
-    expect(await within(kpiSection).findByText("R$ 3.000,00")).toBeInTheDocument();
+    expect(
+      await within(kpiSection).findByText("Entradas em 2026-02"),
+    ).toBeInTheDocument();
+    expect(within(kpiSection).getByText("R$ 3.000,00")).toBeInTheDocument();
     expect(within(kpiSection).getByText("R$ 500,00")).toBeInTheDocument();
     expect(within(kpiSection).getByText("R$ 2.500,00")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /próximo mês/i }));
     expect(
-      await screen.findByText(/10\/03\/2026 até 09\/04\/2026/i),
+      await within(kpiSection).findByText("Entradas em 2026-03"),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /mês anterior/i }));
     expect(
-      await screen.findByText(/10\/02\/2026 até 09\/03\/2026/i),
+      await within(kpiSection).findByText("Entradas em 2026-02"),
     ).toBeInTheDocument();
 
     // Quick link to Metas opens Metas on the same Mês Financeiro (2026-02)
@@ -392,8 +398,9 @@ describe("Dashboard UI", () => {
       /indicadores financeiros do mês financeiro/i,
     );
     expect(
-      await within(kpiSection).findByText(/renda não informada/i),
+      await within(kpiSection).findByText("Entradas em 2026-03"),
     ).toBeInTheDocument();
+    expect(within(kpiSection).getByText(/renda não informada/i)).toBeInTheDocument();
 
     // Follow shortcut to Área do Usuário, configure income R$ 2.000,00, return to Dashboard -> 25% committed
     await user.click(
@@ -415,6 +422,9 @@ describe("Dashboard UI", () => {
     const reloadedKpis = await screen.findByLabelText(
       /indicadores financeiros do mês financeiro/i,
     );
+    expect(
+      await within(reloadedKpis).findByText("Entradas em 2026-03"),
+    ).toBeInTheDocument();
     expect(await within(reloadedKpis).findByText("25%")).toBeInTheDocument();
 
     // Logout and login as Bruno -> zeroed Dashboard, no data from Ana
@@ -428,7 +438,10 @@ describe("Dashboard UI", () => {
       /indicadores financeiros do mês financeiro/i,
     );
     expect(
-      await within(brunoKpis).findByText(/renda não informada/i),
+      await within(brunoKpis).findByText("Entradas em 2026-03"),
+    ).toBeInTheDocument();
+    expect(
+      within(brunoKpis).getByText(/renda não informada/i),
     ).toBeInTheDocument();
     expect(within(brunoKpis).getAllByText("R$ 0,00")).toHaveLength(4);
     expect(

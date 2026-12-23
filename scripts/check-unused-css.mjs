@@ -20,14 +20,43 @@ function collectSourceFiles(dir) {
   return files;
 }
 
-const cssContent = readFileSync(CSS_PATH, "utf8").replace(
+function stripCssDeclarationBlocks(css) {
+  let result = "";
+  let depth = 0;
+  for (const ch of css) {
+    if (ch === "{") {
+      depth += 1;
+      result += " ";
+    } else if (ch === "}") {
+      depth = Math.max(0, depth - 1);
+      result += " ";
+    } else if (depth === 0) {
+      result += ch;
+    }
+  }
+  return result;
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasClassToken(source, token) {
+  const pattern = new RegExp(
+    `(?:^|[^a-zA-Z0-9_-])${escapeRegExp(token)}(?:$|[^a-zA-Z0-9_-])`,
+  );
+  return pattern.test(source);
+}
+
+const cssWithoutComments = readFileSync(CSS_PATH, "utf8").replace(
   /\/\*[\s\S]*?\*\//g,
   "",
 );
+const selectorsOnly = stripCssDeclarationBlocks(cssWithoutComments);
 
 const definedClasses = new Set();
 const classPattern = /\.([a-zA-Z_][a-zA-Z0-9_-]*)/g;
-for (const match of cssContent.matchAll(classPattern)) {
+for (const match of selectorsOnly.matchAll(classPattern)) {
   definedClasses.add(match[1]);
 }
 
@@ -38,12 +67,12 @@ const combinedSource = sourceFiles
 
 const unusedClasses = [];
 for (const className of [...definedClasses].sort()) {
-  if (combinedSource.includes(className)) {
+  if (hasClassToken(combinedSource, className)) {
     continue;
   }
   const modifierIndex = className.indexOf("--");
   if (modifierIndex > 0) {
-    const dynamicPrefix = `${className.slice(0, modifierIndex + 2)}${""}`;
+    const dynamicPrefix = className.slice(0, modifierIndex + 2);
     if (combinedSource.includes(`${dynamicPrefix}\${`)) {
       continue;
     }

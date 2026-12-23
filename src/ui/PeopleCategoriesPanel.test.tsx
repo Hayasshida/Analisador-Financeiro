@@ -192,7 +192,7 @@ describe("Pessoas e Categorias UI", () => {
 
     // Navigating away to Dashboard and returning preserves updated Categorias
     await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await screen.findByLabelText(/navegar mês financeiro do dashboard/i);
     await user.click(
       screen.getByRole("button", { name: /^pessoas e categorias$/i }),
     );

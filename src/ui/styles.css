@@ -1297,6 +1297,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  color: #0f172a;
 }
 
 .evolution-month-metrics div {
@@ -1315,7 +1316,6 @@ body {
   margin: 0;
   font-size: 0.8rem;
   font-weight: 600;
-  color: #0f172a;
 }
 
 .metric-positive {

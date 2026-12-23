@@ -14,17 +14,24 @@ import {
   type SavingsGoal,
   type User,
 } from "../packages/finance-app";
+import { getTodayIsoDate } from "../ui/dates";
 
 function roundPercentOneDecimal(numerator: number, denominator: number): number {
   return Math.round((numerator / denominator) * 1000) / 10;
 }
 
-function getTodayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+function normalizePtBr(value: string): string {
+  return value.normalize("NFC").toLocaleLowerCase("pt-BR");
+}
+
+function compareBreakdownDesc(
+  a: { readonly totalCents: number; readonly label: string },
+  b: { readonly totalCents: number; readonly label: string },
+): number {
+  if (b.totalCents !== a.totalCents) {
+    return b.totalCents - a.totalCents;
+  }
+  return a.label.localeCompare(b.label, "pt-BR");
 }
 
 export function createBrowserPreviewApp(): App {
@@ -283,7 +290,7 @@ export function createBrowserPreviewApp(): App {
         const status =
           spentCents > goal.targetCents
             ? "exceeded"
-            : utilizationPercent >= 80
+            : spentCents * 100 >= goal.targetCents * 80
               ? "near_limit"
               : "ok";
         return {
@@ -481,6 +488,9 @@ export function createBrowserPreviewApp(): App {
         entries = entries.map((e) =>
           e.personId === id ? { ...e, personId: null } : e,
         );
+        monthlyLimits = monthlyLimits.map((g) =>
+          g.personId === id ? { ...g, personId: null } : g,
+        );
       },
     },
     categories: {
@@ -519,6 +529,9 @@ export function createBrowserPreviewApp(): App {
         categories = categories.filter((c) => c.id !== id);
         entries = entries.map((e) =>
           e.categoryId === id ? { ...e, categoryId: null } : e,
+        );
+        monthlyLimits = monthlyLimits.map((g) =>
+          g.categoryId === id ? { ...g, categoryId: null } : g,
         );
       },
     },
@@ -589,6 +602,12 @@ export function createBrowserPreviewApp(): App {
       },
       async delete(id) {
         requireUser();
+        if (entries.some((e) => e.bankAccountId === id)) {
+          throw new AppError(
+            "CONFLICT",
+            "Esta Conta Bancária possui Lançamentos vinculados e não pode ser excluída definitivamente. Arquive a Conta Bancária para preservá-la no histórico.",
+          );
+        }
         accounts = accounts.filter((a) => a.id !== id);
       },
     },
@@ -646,9 +665,9 @@ export function createBrowserPreviewApp(): App {
           }
           if (
             filter?.search &&
-            !entry.description
-              .toLocaleLowerCase("pt-BR")
-              .includes(filter.search.trim().toLocaleLowerCase("pt-BR"))
+            !normalizePtBr(entry.description).includes(
+              normalizePtBr(filter.search.trim()),
+            )
           ) {
             return false;
           }
@@ -822,8 +841,8 @@ export function createBrowserPreviewApp(): App {
                   current.expectedMonthlyIncomeCents,
                 )
               : null,
-          expensesByCategory: Array.from(catMap.entries()).map(
-            ([categoryId, bucket]) => ({
+          expensesByCategory: Array.from(catMap.entries())
+            .map(([categoryId, bucket]) => ({
               categoryId,
               categoryName:
                 categories.find((c) => c.id === categoryId)?.name ??
@@ -834,10 +853,15 @@ export function createBrowserPreviewApp(): App {
                   ? roundPercentOneDecimal(bucket.total, expensesCents)
                   : 0,
               entriesCount: bucket.count,
-            }),
-          ),
-          expensesByPerson: Array.from(perMap.entries()).map(
-            ([personId, bucket]) => ({
+            }))
+            .sort((a, b) =>
+              compareBreakdownDesc(
+                { totalCents: a.totalCents, label: a.categoryName },
+                { totalCents: b.totalCents, label: b.categoryName },
+              ),
+            ),
+          expensesByPerson: Array.from(perMap.entries())
+            .map(([personId, bucket]) => ({
               personId,
               personName:
                 people.find((p) => p.id === personId)?.name ?? "Não atribuído",
@@ -847,8 +871,13 @@ export function createBrowserPreviewApp(): App {
                   ? roundPercentOneDecimal(bucket.total, expensesCents)
                   : 0,
               entriesCount: bucket.count,
-            }),
-          ),
+            }))
+            .sort((a, b) =>
+              compareBreakdownDesc(
+                { totalCents: a.totalCents, label: a.personName },
+                { totalCents: b.totalCents, label: b.personName },
+              ),
+            ),
           monthlyEvolution: evolution,
           goals: { monthlyLimits: loadedLimits, savingsGoals: loadedSavings },
           pendingEntriesCount: currentEntries.filter(
