@@ -11,6 +11,7 @@
     "lint:hooks": "biome lint src",
     "lint:unused": "knip",
     "check": "npm run typecheck && npm run lint:boundaries && npm run lint:hooks && npm run lint:unused",
+    "check:rust": "cargo check --manifest-path src-tauri/Cargo.toml",
     "test": "vitest run",
     "test:watch": "vitest",
     "tauri": "tauri"
