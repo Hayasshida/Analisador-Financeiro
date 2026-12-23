@@ -3,12 +3,14 @@ import type { App, Category, User } from "../packages/finance-app";
 import { BankAccountsPanel } from "./BankAccountsPanel";
 import { formatCentsAsBrl } from "./brl";
 import { EntriesPanel } from "./EntriesPanel";
+import { GoalsPanel } from "./GoalsPanel";
 import { PeopleCategoriesPanel } from "./PeopleCategoriesPanel";
 import { UserAreaPanel } from "./UserAreaPanel";
 
 type ShellSection =
   | "overview"
   | "entries"
+  | "goals"
   | "bank-accounts"
   | "people-categories"
   | "user-area";
@@ -16,6 +18,7 @@ type ShellSection =
 const NAV_SECTIONS: readonly { readonly id: ShellSection; readonly label: string }[] = [
   { id: "overview", label: "Início" },
   { id: "entries", label: "Lançamentos" },
+  { id: "goals", label: "Metas" },
   { id: "bank-accounts", label: "Contas Bancárias" },
   { id: "people-categories", label: "Pessoas e Categorias" },
   { id: "user-area", label: "Área do Usuário" },
@@ -176,6 +179,8 @@ export function AuthenticatedShell({
           <OverviewPanel app={app} user={user} />
         ) : activeSection === "entries" ? (
           <EntriesPanel app={app} user={user} />
+        ) : activeSection === "goals" ? (
+          <GoalsPanel app={app} user={user} />
         ) : activeSection === "bank-accounts" ? (
           <BankAccountsPanel app={app} />
         ) : activeSection === "people-categories" ? (
