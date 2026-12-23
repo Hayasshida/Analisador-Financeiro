@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useTestDatabase } from "../test/test-db";
 import { loginAndWaitForShell, setupUiTest } from "../test/ui-helpers";
@@ -76,9 +76,10 @@ describe("Contas Bancárias UI", () => {
       screen.getByRole("button", { name: /cadastrar conta bancária/i }),
     );
 
-    const list = screen.getByRole("list", {
+    const list = await screen.findByRole("list", {
       name: /lista de contas bancárias/i,
     });
+    expect(await within(list).findByText("Cartão Nubank")).toBeInTheDocument();
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(3);
 
@@ -143,7 +144,9 @@ describe("Contas Bancárias UI", () => {
     const list = screen.getByRole("list", {
       name: /lista de contas bancárias/i,
     });
-    expect(within(list).getByText("Reserva Poupança")).toBeInTheDocument();
+    expect(
+      await within(list).findByText("Reserva Poupança"),
+    ).toBeInTheDocument();
     expect(within(list).getByText("Banco B")).toBeInTheDocument();
     expect(within(list).getByText("Poupança")).toBeInTheDocument();
     expect(within(list).getByText("R$ 2.345,67")).toBeInTheDocument();
@@ -201,9 +204,11 @@ describe("Contas Bancárias UI", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       /conta bancária arquivada/i,
     );
-    expect(
-      within(activeList).queryByText("Conta Corrente"),
-    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(activeList).queryByText("Conta Corrente"),
+      ).not.toBeInTheDocument();
+    });
 
     // Switch to Archived view and reactivate
     await user.click(screen.getByRole("button", { name: /^arquivadas/i }));
@@ -228,7 +233,7 @@ describe("Contas Bancárias UI", () => {
       /conta bancária reativada/i,
     );
     expect(
-      screen.getByText(/nenhuma conta bancária arquivada/i),
+      await screen.findByText(/nenhuma conta bancária arquivada/i),
     ).toBeInTheDocument();
 
     // Switch back to Active view — both accounts are active again
@@ -257,9 +262,11 @@ describe("Contas Bancárias UI", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       /conta bancária excluída/i,
     );
-    expect(
-      within(reactivatedList).queryByText("Carteira Extra"),
-    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(reactivatedList).queryByText("Carteira Extra"),
+      ).not.toBeInTheDocument();
+    });
     expect(
       within(reactivatedList).getByText("Conta Corrente"),
     ).toBeInTheDocument();
