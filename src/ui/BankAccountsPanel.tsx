@@ -513,11 +513,14 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
   }
 
   async function handleConfirmDelete(account: BankAccount) {
-    setConfirmingDeleteId(null);
     await runAccountMutation(
       "deleting",
       async () => {
-        await app.bankAccounts.delete(account.id);
+        try {
+          await app.bankAccounts.delete(account.id);
+        } finally {
+          setConfirmingDeleteId(null);
+        }
       },
       "Conta Bancária excluída definitivamente.",
       () => {

@@ -165,16 +165,19 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
   }
 
   async function handleConfirmDeleteGoal(goal: SavingsGoalProgress) {
-    setConfirmingDeleteGoalId(null);
     await runMutation(
       "deleting",
       async () => {
-        await app.goals.delete(goal.id);
-        if (editingGoalId === goal.id) {
-          resetGoalForm();
-        }
-        if (expandedGoalId === goal.id) {
-          setExpandedGoalId(null);
+        try {
+          await app.goals.delete(goal.id);
+          if (editingGoalId === goal.id) {
+            resetGoalForm();
+          }
+          if (expandedGoalId === goal.id) {
+            setExpandedGoalId(null);
+          }
+        } finally {
+          setConfirmingDeleteGoalId(null);
         }
       },
       "Meta excluída com sucesso.",

@@ -198,13 +198,16 @@ export function MonthlyLimitsSection({
   }
 
   async function handleConfirmDelete(goal: MonthlyLimitProgress) {
-    setConfirmingDeleteId(null);
     await runMutation(
       "deleting",
       async () => {
-        await app.goals.delete(goal.id);
-        if (editingGoalId === goal.id) {
-          resetForm();
+        try {
+          await app.goals.delete(goal.id);
+          if (editingGoalId === goal.id) {
+            resetForm();
+          }
+        } finally {
+          setConfirmingDeleteId(null);
         }
       },
       "Meta excluída com sucesso.",

@@ -129,11 +129,14 @@ export function GoalContributionsPanel({
   }
 
   async function handleConfirmDelete(contributionId: string) {
-    setConfirmingDeleteId(null);
     await runContributionMutation(
       "deleting",
       async () => {
-        await app.goals.deleteContribution(contributionId);
+        try {
+          await app.goals.deleteContribution(contributionId);
+        } finally {
+          setConfirmingDeleteId(null);
+        }
       },
       "Aporte excluído com sucesso.",
     );
