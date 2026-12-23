@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useTestDatabase } from "../../../test/test-db";
 import {
   isForeignKeyConstraintError,
@@ -6,6 +7,7 @@ import {
   runMigrations,
   type SqlExecutor,
 } from "../index";
+import { createTauriSqlExecutor } from "../tauri";
 
 const createTestDb = useTestDatabase();
 
@@ -537,5 +539,192 @@ describe("In-memory SQLite executor and initial migrations", () => {
       "SELECT id FROM goal_contributions",
     );
     expect(remainingContributions).toEqual([]);
+  });
+});
+
+interface RecordedIpcCall {
+  cmd: string;
+  args: Record<string, unknown>;
+}
+
+describe("Tauri SQLite executor atomic transactions", () => {
+  afterEach(() => {
+    clearMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function setupMockTauriIpc(options?: {
+    onCommit?: (txId: number) => void;
+    onRollback?: (txId: number) => void;
+  }): RecordedIpcCall[] {
+    vi.stubGlobal("window", {});
+    const calls: RecordedIpcCall[] = [];
+    let nextTxId = 1;
+
+    mockIPC((cmd, payload) => {
+      const args = (payload ?? {}) as Record<string, unknown>;
+      calls.push({ cmd, args });
+
+      switch (cmd) {
+        case "plugin:sql|load":
+          return args.db;
+        case "plugin:sql|execute":
+          return [1, 1];
+        case "plugin:sql|select":
+          return [];
+        case "sql_tx_begin":
+          return nextTxId++;
+        case "sql_tx_execute":
+          return { rowsAffected: 1, lastInsertId: 42 };
+        case "sql_tx_select":
+          return [{ id: "row-1", active: 1 }];
+        case "sql_tx_commit":
+          options?.onCommit?.(args.txId as number);
+          return null;
+        case "sql_tx_rollback":
+          options?.onRollback?.(args.txId as number);
+          return null;
+        default:
+          throw new Error(`Unexpected IPC command: ${cmd}`);
+      }
+    });
+
+    return calls;
+  }
+
+  it("pins transaction statements and nested transactions onto a single Rust tx session and normalizes params", async () => {
+    const calls = setupMockTauriIpc();
+    const db = await createTauriSqlExecutor("sqlite:test.db");
+
+    let leakedTx: SqlExecutor | null = null;
+    const output = await db.transaction(async (tx) => {
+      leakedTx = tx;
+      const insert = await tx.execute(
+        "INSERT INTO samples (flag, payload) VALUES ($1, $2)",
+        [true, new Uint8Array([1, 2, 255])],
+      );
+      expect(insert).toEqual({ rowsAffected: 1, lastInsertId: 42 });
+
+      const nestedRows = await tx.transaction(async (nestedTx) => {
+        return nestedTx.select<{ id: string; active: number }>(
+          "SELECT id, active FROM samples WHERE flag = $1",
+          [false],
+        );
+      });
+      return nestedRows;
+    });
+
+    expect(output).toEqual([{ id: "row-1", active: 1 }]);
+    await expect(leakedTx!.execute("SELECT 1")).rejects.toThrow(
+      /no longer active/i,
+    );
+
+    const txCalls = calls.filter((call) => call.cmd.startsWith("sql_tx_"));
+    expect(txCalls).toEqual([
+      { cmd: "sql_tx_begin", args: { db: "sqlite:test.db" } },
+      {
+        cmd: "sql_tx_execute",
+        args: {
+          txId: 1,
+          query: "INSERT INTO samples (flag, payload) VALUES ($1, $2)",
+          values: [1, [1, 2, 255]],
+        },
+      },
+      {
+        cmd: "sql_tx_select",
+        args: {
+          txId: 1,
+          query: "SELECT id, active FROM samples WHERE flag = $1",
+          values: [0],
+        },
+      },
+      { cmd: "sql_tx_commit", args: { txId: 1 } },
+    ]);
+
+    // Never issues BEGIN IMMEDIATE / COMMIT / ROLLBACK through pooled plugin:sql|execute.
+    const pooledSqls = calls
+      .filter((call) => call.cmd === "plugin:sql|execute")
+      .map((call) => call.args.query);
+    expect(pooledSqls).toEqual(["PRAGMA foreign_keys = ON"]);
+  });
+
+  it("rolls back the pinned Rust tx session on error and preserves the original error if rollback also fails", async () => {
+    const calls = setupMockTauriIpc({
+      onRollback: () => {
+        throw new Error("rollback ipc failed");
+      },
+    });
+    const db = await createTauriSqlExecutor("sqlite:test.db");
+
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.execute("INSERT INTO items (id) VALUES ($1)", ["item-1"]);
+        throw new Error("original domain error");
+      }),
+    ).rejects.toThrow("original domain error");
+
+    const txCommands = calls
+      .filter((call) => call.cmd.startsWith("sql_tx_"))
+      .map((call) => call.cmd);
+    expect(txCommands).toEqual([
+      "sql_tx_begin",
+      "sql_tx_execute",
+      "sql_tx_rollback",
+    ]);
+  });
+
+  it("propagates commit failures without sending a redundant rollback", async () => {
+    const calls = setupMockTauriIpc({
+      onCommit: () => {
+        throw "error returned from database: (code: 787) FOREIGN KEY constraint failed";
+      },
+    });
+    const db = await createTauriSqlExecutor("sqlite:test.db");
+
+    let caught: unknown = null;
+    try {
+      await db.transaction(async (tx) => {
+        await tx.execute("INSERT INTO children (id) VALUES ($1)", ["c-1"]);
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(isForeignKeyConstraintError(caught)).toBe(true);
+    const txCommands = calls
+      .filter((call) => call.cmd.startsWith("sql_tx_"))
+      .map((call) => call.cmd);
+    expect(txCommands).toEqual([
+      "sql_tx_begin",
+      "sql_tx_execute",
+      "sql_tx_commit",
+    ]);
+  });
+
+  it("serializes concurrent Tauri transactions in FIFO order with separate txIds", async () => {
+    const calls = setupMockTauriIpc();
+    const db = await createTauriSqlExecutor("sqlite:test.db");
+
+    const first = db.transaction(async (tx) => {
+      await tx.execute("INSERT INTO items (id) VALUES ($1)", ["first"]);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+    const second = db.transaction(async (tx) => {
+      await tx.execute("INSERT INTO items (id) VALUES ($1)", ["second"]);
+    });
+
+    await Promise.all([first, second]);
+
+    const txSequence = calls
+      .filter((call) => call.cmd.startsWith("sql_tx_"))
+      .map((call) => `${call.cmd}:${call.args.txId ?? "new"}`);
+    expect(txSequence).toEqual([
+      "sql_tx_begin:new",
+      "sql_tx_execute:1",
+      "sql_tx_commit:1",
+      "sql_tx_begin:new",
+      "sql_tx_execute:2",
+      "sql_tx_commit:2",
+    ]);
   });
 });
