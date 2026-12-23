@@ -503,4 +503,74 @@ describe("Pessoas e Categorias UI", () => {
       preservedGoals.every((g) => g.personId === null && g.categoryId === null),
     ).toBe(true);
   });
+
+  it("clears the previous delete impact confirmation when requesting delete for another item, even if the next impact lookup fails", async () => {
+    const { app, user } = await setupUiTest(createTestDb);
+
+    await app.auth.register({
+      name: "Ana Silva",
+      username: "ana",
+      password: "senha-forte-123",
+    });
+
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
+    await app.people.create({ name: "Maria" });
+    await app.people.create({ name: "João" });
+    const pedro = await app.people.create({ name: "Pedro" });
+
+    await user.click(
+      screen.getByRole("button", { name: /^pessoas e categorias$/i }),
+    );
+
+    const peopleSection = await screen.findByRole("region", {
+      name: /^pessoas$/i,
+    });
+    const peopleList = await within(peopleSection).findByRole("list", {
+      name: /lista de pessoas/i,
+    });
+
+    const mariaCard = within(peopleList).getByText("Maria").closest("li")!;
+    const joaoCard = within(peopleList).getByText("João").closest("li")!;
+    const pedroCard = within(peopleList).getByText("Pedro").closest("li")!;
+
+    // Open delete impact confirmation for item A (Maria)
+    await user.click(
+      within(mariaCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      await within(mariaCard).findByRole("button", {
+        name: /confirmar exclusão/i,
+      }),
+    ).toBeInTheDocument();
+
+    // Request delete for item B (João) -> item A confirmation is cleared and item B opens
+    await user.click(
+      within(joaoCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      await within(joaoCard).findByRole("button", {
+        name: /confirmar exclusão/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(mariaCard).queryByRole("button", { name: /confirmar exclusão/i }),
+    ).not.toBeInTheDocument();
+
+    // Remove item C (Pedro) in storage so getDeleteImpact(pedro.id) fails with NOT_FOUND
+    await app.people.delete(pedro.id);
+
+    // Request delete for item C (Pedro) -> item B confirmation disappears and is not left stale
+    await user.click(
+      within(pedroCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(await within(peopleSection).findByRole("alert")).toHaveTextContent(
+      /pessoa não encontrada/i,
+    );
+    expect(
+      within(joaoCard).queryByRole("button", { name: /confirmar exclusão/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(pedroCard).queryByRole("button", { name: /confirmar exclusão/i }),
+    ).not.toBeInTheDocument();
+  });
 });

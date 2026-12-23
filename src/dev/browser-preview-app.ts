@@ -24,6 +24,38 @@ function normalizePtBr(value: string): string {
   return value.normalize("NFC").toLocaleLowerCase("pt-BR");
 }
 
+function compareByNamePtBr(
+  a: { readonly name: string; readonly createdAt: string; readonly id: string },
+  b: { readonly name: string; readonly createdAt: string; readonly id: string },
+): number {
+  const byName = a.name.localeCompare(b.name, "pt-BR", {
+    sensitivity: "base",
+  });
+  if (byName !== 0) {
+    return byName;
+  }
+  const byCreatedAt = a.createdAt.localeCompare(b.createdAt);
+  if (byCreatedAt !== 0) {
+    return byCreatedAt;
+  }
+  return a.id.localeCompare(b.id);
+}
+
+function compareEntriesDesc(a: Entry, b: Entry): number {
+  const byDate = b.occurredOn.localeCompare(a.occurredOn);
+  if (byDate !== 0) {
+    return byDate;
+  }
+  return b.id.localeCompare(a.id);
+}
+
+interface PreviewUserRecord {
+  user: User;
+  readonly password: string | null;
+}
+
+const MIN_PREVIEW_PASSWORD_LENGTH = 6;
+
 function compareBreakdownDesc(
   a: { readonly totalCents: number; readonly label: string },
   b: { readonly totalCents: number; readonly label: string },
@@ -40,7 +72,7 @@ export function createBrowserPreviewApp(): App {
   const prevMonth1 = shiftReferenceMonth(currentMonth, -1);
   const prevMonth2 = shiftReferenceMonth(currentMonth, -2);
 
-  let user: User = {
+  const demoUser: User = {
     id: "preview-user",
     username: "demo",
     name: "Ana Silva (Demo)",
@@ -49,23 +81,25 @@ export function createBrowserPreviewApp(): App {
     createdAt: nowIso,
     updatedAt: nowIso,
   };
-  let loggedIn = true;
+  const users: PreviewUserRecord[] = [{ user: demoUser, password: null }];
+  let currentUserId: string | null = demoUser.id;
+  const seedUserId = demoUser.id;
 
   let categories: Category[] = [
-    { id: "cat-1", userId: user.id, name: "Alimentação", createdAt: nowIso },
-    { id: "cat-2", userId: user.id, name: "Moradia", createdAt: nowIso },
-    { id: "cat-3", userId: user.id, name: "Transporte", createdAt: nowIso },
-    { id: "cat-4", userId: user.id, name: "Lazer", createdAt: nowIso },
-    { id: "cat-5", userId: user.id, name: "Salário", createdAt: nowIso },
+    { id: "cat-1", userId: seedUserId, name: "Alimentação", createdAt: nowIso },
+    { id: "cat-2", userId: seedUserId, name: "Moradia", createdAt: nowIso },
+    { id: "cat-3", userId: seedUserId, name: "Transporte", createdAt: nowIso },
+    { id: "cat-4", userId: seedUserId, name: "Lazer", createdAt: nowIso },
+    { id: "cat-5", userId: seedUserId, name: "Salário", createdAt: nowIso },
   ];
   let people: Person[] = [
-    { id: "per-1", userId: user.id, name: "Ana", createdAt: nowIso },
-    { id: "per-2", userId: user.id, name: "João", createdAt: nowIso },
+    { id: "per-1", userId: seedUserId, name: "Ana", createdAt: nowIso },
+    { id: "per-2", userId: seedUserId, name: "João", createdAt: nowIso },
   ];
   let accounts: Omit<BankAccount, "currentBalanceCents">[] = [
     {
       id: "acc-1",
-      userId: user.id,
+      userId: seedUserId,
       name: "Conta Corrente",
       institution: "Itaú",
       accountType: "checking",
@@ -75,7 +109,7 @@ export function createBrowserPreviewApp(): App {
     },
     {
       id: "acc-2",
-      userId: user.id,
+      userId: seedUserId,
       name: "Cartão Nubank",
       institution: "Nubank",
       accountType: "credit_card",
@@ -87,7 +121,7 @@ export function createBrowserPreviewApp(): App {
   let entries: Entry[] = [
     {
       id: "ent-1",
-      userId: user.id,
+      userId: seedUserId,
       bankAccountId: "acc-1",
       personId: "per-1",
       categoryId: "cat-5",
@@ -101,7 +135,7 @@ export function createBrowserPreviewApp(): App {
     },
     {
       id: "ent-2",
-      userId: user.id,
+      userId: seedUserId,
       bankAccountId: "acc-1",
       personId: "per-1",
       categoryId: "cat-2",
@@ -115,7 +149,7 @@ export function createBrowserPreviewApp(): App {
     },
     {
       id: "ent-3",
-      userId: user.id,
+      userId: seedUserId,
       bankAccountId: "acc-2",
       personId: "per-1",
       categoryId: "cat-1",
@@ -129,7 +163,7 @@ export function createBrowserPreviewApp(): App {
     },
     {
       id: "ent-4",
-      userId: user.id,
+      userId: seedUserId,
       bankAccountId: "acc-2",
       personId: "per-2",
       categoryId: "cat-4",
@@ -143,7 +177,7 @@ export function createBrowserPreviewApp(): App {
     },
     {
       id: "ent-5",
-      userId: user.id,
+      userId: seedUserId,
       bankAccountId: "acc-2",
       personId: null,
       categoryId: null,
@@ -157,7 +191,7 @@ export function createBrowserPreviewApp(): App {
     },
     {
       id: "ent-6",
-      userId: user.id,
+      userId: seedUserId,
       bankAccountId: "acc-1",
       personId: "per-1",
       categoryId: "cat-5",
@@ -171,7 +205,7 @@ export function createBrowserPreviewApp(): App {
     },
     {
       id: "ent-7",
-      userId: user.id,
+      userId: seedUserId,
       bankAccountId: "acc-1",
       personId: "per-1",
       categoryId: "cat-1",
@@ -185,7 +219,7 @@ export function createBrowserPreviewApp(): App {
     },
     {
       id: "ent-8",
-      userId: user.id,
+      userId: seedUserId,
       bankAccountId: "acc-1",
       personId: "per-1",
       categoryId: "cat-5",
@@ -199,7 +233,7 @@ export function createBrowserPreviewApp(): App {
     },
     {
       id: "ent-9",
-      userId: user.id,
+      userId: seedUserId,
       bankAccountId: "acc-1",
       personId: "per-2",
       categoryId: "cat-3",
@@ -215,7 +249,7 @@ export function createBrowserPreviewApp(): App {
   let monthlyLimits: MonthlyLimitGoal[] = [
     {
       id: "goal-1",
-      userId: user.id,
+      userId: seedUserId,
       type: "monthly_limit",
       name: "Limite Alimentação",
       targetCents: 100_000,
@@ -228,7 +262,7 @@ export function createBrowserPreviewApp(): App {
   let savingsGoals: SavingsGoal[] = [
     {
       id: "goal-2",
-      userId: user.id,
+      userId: seedUserId,
       type: "savings_goal",
       name: "Reserva de Emergência",
       targetCents: 1_000_000,
@@ -240,7 +274,7 @@ export function createBrowserPreviewApp(): App {
   let contributions: GoalContribution[] = [
     {
       id: "con-1",
-      userId: user.id,
+      userId: seedUserId,
       goalId: "goal-2",
       amountCents: 350_000,
       contributedOn: `${currentMonth}-06`,
@@ -249,11 +283,19 @@ export function createBrowserPreviewApp(): App {
     },
   ];
 
+  function getCurrentUserRecord(): PreviewUserRecord | null {
+    if (!currentUserId) {
+      return null;
+    }
+    return users.find((record) => record.user.id === currentUserId) ?? null;
+  }
+
   function requireUser(): User {
-    if (!loggedIn) {
+    const record = getCurrentUserRecord();
+    if (!record) {
       throw new AppError("UNAUTHENTICATED", "Faça login para continuar.");
     }
-    return user;
+    return { ...record.user };
   }
 
   function withBalance(
@@ -304,10 +346,10 @@ export function createBrowserPreviewApp(): App {
       });
     },
     async createMonthlyLimit(input) {
-      requireUser();
+      const current = requireUser();
       const goal: MonthlyLimitGoal = {
         id: crypto.randomUUID(),
-        userId: user.id,
+        userId: current.id,
         type: "monthly_limit",
         name: input.name.trim(),
         targetCents: input.targetCents,
@@ -352,10 +394,10 @@ export function createBrowserPreviewApp(): App {
       });
     },
     async createSavingsGoal(input) {
-      requireUser();
+      const current = requireUser();
       const goal: SavingsGoal = {
         id: crypto.randomUUID(),
-        userId: user.id,
+        userId: current.id,
         type: "savings_goal",
         name: input.name.trim(),
         targetCents: input.targetCents,
@@ -391,10 +433,10 @@ export function createBrowserPreviewApp(): App {
       return contributions.filter((c) => c.goalId === goalId);
     },
     async addContribution(goalId, input) {
-      requireUser();
+      const current = requireUser();
       const created: GoalContribution = {
         id: crypto.randomUUID(),
-        userId: user.id,
+        userId: current.id,
         goalId,
         amountCents: input.amountCents,
         contributedOn: input.contributedOn,
@@ -413,23 +455,73 @@ export function createBrowserPreviewApp(): App {
   return {
     auth: {
       async register(input) {
-        user = {
-          ...user,
-          name: input.name.trim(),
-          username: input.username.trim(),
+        const name = input.name.trim();
+        const username = normalizePtBr(input.username.trim());
+        const password = input.password;
+
+        if (!name) {
+          throw new AppError("VALIDATION_ERROR", "Informe o nome do Usuário.");
+        }
+        if (!username) {
+          throw new AppError("VALIDATION_ERROR", "Informe um login válido.");
+        }
+        if (password.length < MIN_PREVIEW_PASSWORD_LENGTH) {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            `A senha deve ter pelo menos ${MIN_PREVIEW_PASSWORD_LENGTH} caracteres.`,
+          );
+        }
+        if (
+          users.some(
+            (record) => normalizePtBr(record.user.username) === username,
+          )
+        ) {
+          throw new AppError(
+            "USERNAME_ALREADY_EXISTS",
+            "Já existe um Usuário cadastrado com este login.",
+          );
+        }
+
+        const now = new Date().toISOString();
+        const created: User = {
+          id: crypto.randomUUID(),
+          username,
+          name,
+          expectedMonthlyIncomeCents: null,
+          financialMonthStartDay: 1,
+          createdAt: now,
+          updatedAt: now,
         };
-        loggedIn = true;
-        return user;
+        users.push({ user: created, password });
+        return { ...created };
       },
-      async login() {
-        loggedIn = true;
-        return user;
+      async login(input) {
+        const username = normalizePtBr(input.username.trim());
+        const password = input.password;
+        if (!username || !password) {
+          throw new AppError(
+            "INVALID_CREDENTIALS",
+            "Informe login e senha válidos.",
+          );
+        }
+        const record = users.find(
+          (candidate) => normalizePtBr(candidate.user.username) === username,
+        );
+        if (
+          !record ||
+          (record.password !== null && record.password !== password)
+        ) {
+          throw new AppError("INVALID_CREDENTIALS", "Login ou senha inválidos.");
+        }
+        currentUserId = record.user.id;
+        return { ...record.user };
       },
       logout() {
-        loggedIn = false;
+        currentUserId = null;
       },
       getCurrentUser() {
-        return loggedIn ? user : null;
+        const record = getCurrentUserRecord();
+        return record ? { ...record.user } : null;
       },
     },
     user: {
@@ -437,15 +529,19 @@ export function createBrowserPreviewApp(): App {
         return requireUser();
       },
       async updateProfile(input) {
-        requireUser();
-        user = {
-          ...user,
+        const record = getCurrentUserRecord();
+        if (!record) {
+          throw new AppError("UNAUTHENTICATED", "Faça login para continuar.");
+        }
+        const updated: User = {
+          ...record.user,
           name: input.name.trim(),
           expectedMonthlyIncomeCents: input.expectedMonthlyIncomeCents,
           financialMonthStartDay: input.financialMonthStartDay,
           updatedAt: new Date().toISOString(),
         };
-        return user;
+        record.user = updated;
+        return { ...updated };
       },
       async changePassword() {
         requireUser();
@@ -454,14 +550,25 @@ export function createBrowserPreviewApp(): App {
     people: {
       async list() {
         requireUser();
-        return [...people];
+        return [...people].sort(compareByNamePtBr);
       },
       async create(input) {
-        requireUser();
+        const current = requireUser();
+        const name = input.name.trim();
+        if (!name) {
+          throw new AppError("VALIDATION_ERROR", "Informe o nome da Pessoa.");
+        }
+        const key = normalizePtBr(name);
+        if (people.some((person) => normalizePtBr(person.name) === key)) {
+          throw new AppError(
+            "ALREADY_EXISTS",
+            "Já existe uma Pessoa cadastrada com este nome.",
+          );
+        }
         const created: Person = {
           id: crypto.randomUUID(),
-          userId: user.id,
-          name: input.name.trim(),
+          userId: current.id,
+          name,
           createdAt: new Date().toISOString(),
         };
         people = [...people, created];
@@ -469,9 +576,24 @@ export function createBrowserPreviewApp(): App {
       },
       async update(id, input) {
         requireUser();
+        const name = input.name.trim();
+        if (!name) {
+          throw new AppError("VALIDATION_ERROR", "Informe o nome da Pessoa.");
+        }
         const target = people.find((p) => p.id === id);
         if (!target) throw new AppError("NOT_FOUND", "Pessoa não encontrada.");
-        const next = { ...target, name: input.name.trim() };
+        const key = normalizePtBr(name);
+        if (
+          people.some(
+            (person) => person.id !== id && normalizePtBr(person.name) === key,
+          )
+        ) {
+          throw new AppError(
+            "ALREADY_EXISTS",
+            "Já existe uma Pessoa cadastrada com este nome.",
+          );
+        }
+        const next = { ...target, name };
         people = people.map((p) => (p.id === id ? next : p));
         return next;
       },
@@ -496,14 +618,30 @@ export function createBrowserPreviewApp(): App {
     categories: {
       async list() {
         requireUser();
-        return [...categories];
+        return [...categories].sort(compareByNamePtBr);
       },
       async create(input) {
-        requireUser();
+        const current = requireUser();
+        const name = input.name.trim();
+        if (!name) {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            "Informe o nome da Categoria.",
+          );
+        }
+        const key = normalizePtBr(name);
+        if (
+          categories.some((category) => normalizePtBr(category.name) === key)
+        ) {
+          throw new AppError(
+            "ALREADY_EXISTS",
+            "Já existe uma Categoria cadastrada com este nome.",
+          );
+        }
         const created: Category = {
           id: crypto.randomUUID(),
-          userId: user.id,
-          name: input.name.trim(),
+          userId: current.id,
+          name,
           createdAt: new Date().toISOString(),
         };
         categories = [...categories, created];
@@ -511,9 +649,28 @@ export function createBrowserPreviewApp(): App {
       },
       async update(id, input) {
         requireUser();
+        const name = input.name.trim();
+        if (!name) {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            "Informe o nome da Categoria.",
+          );
+        }
         const target = categories.find((c) => c.id === id);
         if (!target) throw new AppError("NOT_FOUND", "Categoria não encontrada.");
-        const next = { ...target, name: input.name.trim() };
+        const key = normalizePtBr(name);
+        if (
+          categories.some(
+            (category) =>
+              category.id !== id && normalizePtBr(category.name) === key,
+          )
+        ) {
+          throw new AppError(
+            "ALREADY_EXISTS",
+            "Já existe uma Categoria cadastrada com este nome.",
+          );
+        }
+        const next = { ...target, name };
         categories = categories.map((c) => (c.id === id ? next : c));
         return next;
       },
@@ -547,13 +704,14 @@ export function createBrowserPreviewApp(): App {
                 ? a.archivedAt !== null
                 : true,
           )
-          .map(withBalance);
+          .map(withBalance)
+          .sort(compareByNamePtBr);
       },
       async create(input) {
-        requireUser();
+        const current = requireUser();
         const created = {
           id: crypto.randomUUID(),
-          userId: user.id,
+          userId: current.id,
           name: input.name.trim(),
           institution: input.institution?.trim() || null,
           accountType: input.accountType,
@@ -605,7 +763,7 @@ export function createBrowserPreviewApp(): App {
         if (entries.some((e) => e.bankAccountId === id)) {
           throw new AppError(
             "CONFLICT",
-            "Esta Conta Bancária possui Lançamentos vinculados e não pode ser excluída definitivamente. Arquive a Conta Bancária para preservá-la no histórico.",
+            "Esta Conta Bancária possui Lançamentos vinculados e não pode ser excluída definitivamente. Arquive a Conta Bancária para tirá-la do uso diário preservando o histórico.",
           );
         }
         accounts = accounts.filter((a) => a.id !== id);
@@ -614,71 +772,82 @@ export function createBrowserPreviewApp(): App {
     entries: {
       async list(filter) {
         const current = requireUser();
-        return entries.filter((entry) => {
-          if (filter?.referenceMonth) {
-            const w = getFinancialMonthWindow(
-              filter.referenceMonth,
-              current.financialMonthStartDay,
-            );
-            if (entry.occurredOn < w.startDate || entry.occurredOn > w.endDate) {
+        return entries
+          .filter((entry) => {
+            if (filter?.referenceMonth) {
+              const w = getFinancialMonthWindow(
+                filter.referenceMonth,
+                current.financialMonthStartDay,
+              );
+              if (
+                entry.occurredOn < w.startDate ||
+                entry.occurredOn > w.endDate
+              ) {
+                return false;
+              }
+            }
+            if (
+              filter?.bankAccountId &&
+              entry.bankAccountId !== filter.bankAccountId
+            ) {
               return false;
             }
-          }
-          if (filter?.bankAccountId && entry.bankAccountId !== filter.bankAccountId) {
-            return false;
-          }
-          if (filter?.personId === null && entry.personId !== null) {
-            return false;
-          }
-          if (
-            filter?.personId !== undefined &&
-            filter.personId !== null &&
-            entry.personId !== filter.personId
-          ) {
-            return false;
-          }
-          if (filter?.categoryId === null && entry.categoryId !== null) {
-            return false;
-          }
-          if (
-            filter?.categoryId !== undefined &&
-            filter.categoryId !== null &&
-            entry.categoryId !== filter.categoryId
-          ) {
-            return false;
-          }
-          if (
-            filter?.classification === "pending" &&
-            entry.personId !== null &&
-            entry.categoryId !== null
-          ) {
-            return false;
-          }
-          if (filter?.classification === "missing_person" && entry.personId !== null) {
-            return false;
-          }
-          if (
-            filter?.classification === "missing_category" &&
-            entry.categoryId !== null
-          ) {
-            return false;
-          }
-          if (
-            filter?.search &&
-            !normalizePtBr(entry.description).includes(
-              normalizePtBr(filter.search.trim()),
-            )
-          ) {
-            return false;
-          }
-          return true;
-        });
+            if (filter?.personId === null && entry.personId !== null) {
+              return false;
+            }
+            if (
+              filter?.personId !== undefined &&
+              filter.personId !== null &&
+              entry.personId !== filter.personId
+            ) {
+              return false;
+            }
+            if (filter?.categoryId === null && entry.categoryId !== null) {
+              return false;
+            }
+            if (
+              filter?.categoryId !== undefined &&
+              filter.categoryId !== null &&
+              entry.categoryId !== filter.categoryId
+            ) {
+              return false;
+            }
+            if (
+              filter?.classification === "pending" &&
+              entry.personId !== null &&
+              entry.categoryId !== null
+            ) {
+              return false;
+            }
+            if (
+              filter?.classification === "missing_person" &&
+              entry.personId !== null
+            ) {
+              return false;
+            }
+            if (
+              filter?.classification === "missing_category" &&
+              entry.categoryId !== null
+            ) {
+              return false;
+            }
+            if (
+              filter?.search &&
+              !normalizePtBr(entry.description).includes(
+                normalizePtBr(filter.search.trim()),
+              )
+            ) {
+              return false;
+            }
+            return true;
+          })
+          .sort(compareEntriesDesc);
       },
       async create(input) {
-        requireUser();
+        const current = requireUser();
         const created: Entry = {
           id: crypto.randomUUID(),
-          userId: user.id,
+          userId: current.id,
           bankAccountId: input.bankAccountId,
           personId: input.personId ?? null,
           categoryId: input.categoryId ?? null,

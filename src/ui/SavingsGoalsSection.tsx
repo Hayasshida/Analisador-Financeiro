@@ -8,7 +8,10 @@ import {
 import { formatDeadlineDistancePtBr, formatIsoDatePtBr } from "./dates";
 import { getErrorMessage } from "./error-message";
 import { GoalContributionsPanel } from "./GoalContributionsPanel";
+import { GoalProgressBar } from "./GoalProgressBar";
 import { formatPercentPtBr } from "./percent";
+
+type PendingAction = "idle" | "saving-form" | "deleting";
 
 interface SavingsGoalFormValues {
   readonly name: string;
@@ -41,9 +44,11 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
   >(null);
   const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
 
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const isBusy = pendingAction !== "idle";
 
   const resetGoalForm = useCallback(() => {
     setEditingGoalId(null);
@@ -104,10 +109,14 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
     setExpandedGoalId((current) => (current === goalId ? null : goalId));
   }
 
-  async function runMutation(action: () => Promise<void>, message: string) {
+  async function runMutation(
+    actionKind: Exclude<PendingAction, "idle">,
+    action: () => Promise<void>,
+    message: string,
+  ) {
     setErrorMessage(null);
     setSuccessMessage(null);
-    setBusy(true);
+    setPendingAction(actionKind);
     try {
       await action();
       triggerReload();
@@ -115,7 +124,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
-      setBusy(false);
+      setPendingAction("idle");
     }
   }
 
@@ -140,6 +149,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
 
     const isEditing = editingGoalId !== null;
     await runMutation(
+      "saving-form",
       async () => {
         if (isEditing) {
           await app.goals.updateSavingsGoal(editingGoalId, payload);
@@ -156,15 +166,19 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
 
   async function handleConfirmDeleteGoal(goal: SavingsGoalProgress) {
     setConfirmingDeleteGoalId(null);
-    await runMutation(async () => {
-      await app.goals.delete(goal.id);
-      if (editingGoalId === goal.id) {
-        resetGoalForm();
-      }
-      if (expandedGoalId === goal.id) {
-        setExpandedGoalId(null);
-      }
-    }, "Meta excluída com sucesso.");
+    await runMutation(
+      "deleting",
+      async () => {
+        await app.goals.delete(goal.id);
+        if (editingGoalId === goal.id) {
+          resetGoalForm();
+        }
+        if (expandedGoalId === goal.id) {
+          setExpandedGoalId(null);
+        }
+      },
+      "Meta excluída com sucesso.",
+    );
   }
 
   return (
@@ -194,7 +208,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
                   name: event.target.value,
                 }))
               }
-              disabled={busy}
+              disabled={isBusy}
               required
             />
           </div>
@@ -213,7 +227,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
                   targetInput: event.target.value,
                 }))
               }
-              disabled={busy}
+              disabled={isBusy}
               required
             />
           </div>
@@ -230,7 +244,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
                   deadlineOn: event.target.value,
                 }))
               }
-              disabled={busy}
+              disabled={isBusy}
             />
           </div>
         </div>
@@ -248,8 +262,8 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
         )}
 
         <div className="form-actions">
-          <button type="submit" className="primary-button" disabled={busy}>
-            {busy
+          <button type="submit" className="primary-button" disabled={isBusy}>
+            {pendingAction === "saving-form"
               ? "Salvando..."
               : editingGoalId !== null
                 ? "Salvar alterações"
@@ -260,7 +274,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
               type="button"
               className="secondary-button"
               onClick={handleCancelEdit}
-              disabled={busy}
+              disabled={isBusy}
             >
               Cancelar edição
             </button>
@@ -285,7 +299,6 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
             {goals.map((goal) => {
               const isExpanded = expandedGoalId === goal.id;
               const isCompleted = goal.accumulatedCents >= goal.targetCents;
-              const barWidth = Math.min(100, Math.max(0, goal.progressPercent));
 
               return (
                 <li
@@ -316,7 +329,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
                         className="secondary-button"
                         aria-expanded={isExpanded}
                         onClick={() => handleToggleContributions(goal.id)}
-                        disabled={busy}
+                        disabled={isBusy}
                       >
                         Aportes ({goal.contributionsCount})
                       </button>
@@ -324,7 +337,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
                         type="button"
                         className="secondary-button"
                         onClick={() => startEditingGoal(goal)}
-                        disabled={busy}
+                        disabled={isBusy}
                       >
                         Editar
                       </button>
@@ -332,26 +345,17 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
                         type="button"
                         className="danger-button"
                         onClick={() => setConfirmingDeleteGoalId(goal.id)}
-                        disabled={busy}
+                        disabled={isBusy}
                       >
                         Excluir
                       </button>
                     </div>
                   </div>
 
-                  <div
-                    className="goal-progress-track"
-                    role="progressbar"
-                    aria-label={`Progresso de ${goal.name}`}
-                    aria-valuenow={Math.round(goal.progressPercent)}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <div
-                      className="goal-progress-bar goal-progress-bar--ok"
-                      style={{ width: `${barWidth}%` }}
-                    />
-                  </div>
+                  <GoalProgressBar
+                    label={goal.name}
+                    percent={goal.progressPercent}
+                  />
 
                   <dl className="goal-metrics">
                     <div>
@@ -386,15 +390,17 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
                           type="button"
                           className="danger-button"
                           onClick={() => handleConfirmDeleteGoal(goal)}
-                          disabled={busy}
+                          disabled={isBusy}
                         >
-                          Confirmar exclusão
+                          {pendingAction === "deleting"
+                            ? "Excluindo..."
+                            : "Confirmar exclusão"}
                         </button>
                         <button
                           type="button"
                           className="secondary-button"
                           onClick={() => setConfirmingDeleteGoalId(null)}
-                          disabled={busy}
+                          disabled={isBusy}
                         >
                           Cancelar
                         </button>
@@ -407,7 +413,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
                       app={app}
                       goalId={goal.id}
                       goalName={goal.name}
-                      parentBusy={busy}
+                      parentBusy={isBusy}
                       onChanged={triggerReload}
                     />
                   )}
