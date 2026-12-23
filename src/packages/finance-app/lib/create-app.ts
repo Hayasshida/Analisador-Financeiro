@@ -2,6 +2,7 @@ import { runMigrations, type SqlExecutor } from "../../database";
 import { createAuthService } from "./auth-service";
 import { createBankAccountService } from "./bank-account-service";
 import { createCategoryService } from "./category-service";
+import { createDashboardService } from "./dashboard-service";
 import { createEntryService } from "./entry-service";
 import { createGoalService } from "./goal-service";
 import { createOfxImportService } from "./ofx-import-service";
@@ -20,6 +21,7 @@ export async function createApp(db: SqlExecutor): Promise<App> {
   const entries = createEntryService(db, requireCurrentUser);
   const goals = createGoalService(db, requireCurrentUser);
   const ofxImport = createOfxImportService(db, requireCurrentUser);
+  const dashboard = createDashboardService(db, requireCurrentUser, goals);
 
   return {
     auth,
@@ -30,5 +32,6 @@ export async function createApp(db: SqlExecutor): Promise<App> {
     entries,
     goals,
     ofxImport,
+    dashboard,
   };
 }

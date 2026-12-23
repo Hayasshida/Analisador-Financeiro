@@ -6,9 +6,14 @@ import { SavingsGoalsSection } from "./SavingsGoalsSection";
 interface GoalsPanelProps {
   readonly app: App;
   readonly user: User;
+  readonly initialReferenceMonth?: string;
 }
 
-export function GoalsPanel({ app, user }: GoalsPanelProps) {
+export function GoalsPanel({
+  app,
+  user,
+  initialReferenceMonth,
+}: GoalsPanelProps) {
   const [people, setPeople] = useState<Person[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [referenceLoadError, setReferenceLoadError] = useState<string | null>(
@@ -64,6 +69,7 @@ export function GoalsPanel({ app, user }: GoalsPanelProps) {
         user={user}
         people={people}
         categories={categories}
+        initialReferenceMonth={initialReferenceMonth}
       />
       <SavingsGoalsSection app={app} />
     </>

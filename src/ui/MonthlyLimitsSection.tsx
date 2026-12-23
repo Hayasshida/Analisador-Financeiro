@@ -6,7 +6,6 @@ import {
   type App,
   type Category,
   type MonthlyLimitProgress,
-  type MonthlyLimitStatus,
   type Person,
   type User,
 } from "../packages/finance-app";
@@ -17,6 +16,7 @@ import {
 } from "./brl";
 import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
 import { getErrorMessage } from "./error-message";
+import { MONTHLY_LIMIT_STATUS_LABELS } from "./goal-labels";
 import { formatPercentPtBr } from "./percent";
 
 interface MonthlyLimitFormValues {
@@ -33,17 +33,12 @@ const INITIAL_FORM_VALUES: MonthlyLimitFormValues = {
   personId: "",
 };
 
-const STATUS_LABELS: Record<MonthlyLimitStatus, string> = {
-  ok: "Dentro do limite",
-  near_limit: "Próximo do limite",
-  exceeded: "Estourado",
-};
-
 interface MonthlyLimitsSectionProps {
   readonly app: App;
   readonly user: User;
   readonly people: readonly Person[];
   readonly categories: readonly Category[];
+  readonly initialReferenceMonth?: string;
 }
 
 export function MonthlyLimitsSection({
@@ -51,9 +46,12 @@ export function MonthlyLimitsSection({
   user,
   people,
   categories,
+  initialReferenceMonth,
 }: MonthlyLimitsSectionProps) {
-  const [referenceMonth, setReferenceMonth] = useState(() =>
-    getReferenceMonthForDate(getTodayIsoDate(), user.financialMonthStartDay),
+  const [referenceMonth, setReferenceMonth] = useState(
+    () =>
+      initialReferenceMonth ??
+      getReferenceMonthForDate(getTodayIsoDate(), user.financialMonthStartDay),
   );
   const [limits, setLimits] = useState<MonthlyLimitProgress[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -434,7 +432,7 @@ export function MonthlyLimitsSection({
                       <span
                         className={`goal-status-badge goal-status-badge--${goal.status}`}
                       >
-                        {STATUS_LABELS[goal.status]}
+                        {MONTHLY_LIMIT_STATUS_LABELS[goal.status]}
                       </span>
                     </div>
 

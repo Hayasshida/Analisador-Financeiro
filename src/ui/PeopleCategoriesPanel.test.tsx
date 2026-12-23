@@ -107,7 +107,7 @@ describe("Pessoas e Categorias UI", () => {
     expect(within(reloadedPeople).getByText("Ana Clara")).toBeInTheDocument();
   });
 
-  it("displays seeded Categorias, creates and edits Categorias with validation, and reflects updates on Início", async () => {
+  it("displays seeded Categorias, creates and edits Categorias with validation, and persists updates across navigation", async () => {
     const { app, user } = await setupUiTest(createTestDb);
 
     await app.auth.register({
@@ -193,11 +193,24 @@ describe("Pessoas e Categorias UI", () => {
     ).toBeInTheDocument();
     expect(within(categoriesList).queryByText("Lazer")).not.toBeInTheDocument();
 
-    // Navigating back to Início shows updated Categorias
-    await user.click(screen.getByRole("button", { name: /^início$/i }));
-    expect(await screen.findByText("Pets")).toBeInTheDocument();
-    expect(screen.getByText("Entretenimento")).toBeInTheDocument();
-    expect(screen.queryByText("Lazer")).not.toBeInTheDocument();
+    // Navigating away to Dashboard and returning preserves updated Categorias
+    await user.click(screen.getByRole("button", { name: /^dashboard$/i }));
+    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await user.click(
+      screen.getByRole("button", { name: /^pessoas e categorias$/i }),
+    );
+    const reloadedCategoriesSection = await screen.findByRole("region", {
+      name: /^categorias$/i,
+    });
+    expect(
+      await within(reloadedCategoriesSection).findByText("Pets"),
+    ).toBeInTheDocument();
+    expect(
+      within(reloadedCategoriesSection).getByText("Entretenimento"),
+    ).toBeInTheDocument();
+    expect(
+      within(reloadedCategoriesSection).queryByText("Lazer"),
+    ).not.toBeInTheDocument();
   });
 
   it("shows impact confirmation before deleting a Pessoa or Categoria and supports cancelling or confirming", async () => {

@@ -304,6 +304,58 @@ export interface OfxImportResult {
   readonly skippedDuplicatesCount: number;
 }
 
+export interface DashboardQuery {
+  readonly referenceMonth: string;
+  readonly bankAccountId?: string;
+  readonly personId?: string | null;
+}
+
+export interface DashboardCategoryBreakdownItem {
+  readonly categoryId: string | null;
+  readonly categoryName: string;
+  readonly totalCents: number;
+  readonly sharePercent: number;
+  readonly entriesCount: number;
+}
+
+export interface DashboardPersonBreakdownItem {
+  readonly personId: string | null;
+  readonly personName: string;
+  readonly totalCents: number;
+  readonly sharePercent: number;
+  readonly entriesCount: number;
+}
+
+export interface DashboardMonthlyEvolutionPoint {
+  readonly referenceMonth: string;
+  readonly startDate: string;
+  readonly endDate: string;
+  readonly incomeCents: number;
+  readonly expensesCents: number;
+  readonly netResultCents: number;
+}
+
+export interface DashboardGoalsSummary {
+  readonly monthlyLimits: readonly MonthlyLimitProgress[];
+  readonly savingsGoals: readonly SavingsGoalProgress[];
+}
+
+export interface DashboardSummary {
+  readonly window: FinancialMonthWindow;
+  readonly totalBalanceCents: number;
+  readonly incomeCents: number;
+  readonly expensesCents: number;
+  readonly netResultCents: number;
+  readonly expectedMonthlyIncomeCents: number | null;
+  readonly incomeCommitmentPercent: number | null;
+  readonly expensesByCategory: readonly DashboardCategoryBreakdownItem[];
+  readonly expensesByPerson: readonly DashboardPersonBreakdownItem[];
+  readonly monthlyEvolution: readonly DashboardMonthlyEvolutionPoint[];
+  readonly goals: DashboardGoalsSummary;
+  readonly pendingEntriesCount: number;
+  readonly totalPendingEntriesCount: number;
+}
+
 export interface App {
   readonly auth: {
     register(input: RegisterUserInput): Promise<User>;
@@ -371,5 +423,8 @@ export interface App {
   readonly ofxImport: {
     preview(input: PreviewOfxImportInput): Promise<OfxImportPreview>;
     confirm(input: ConfirmOfxImportInput): Promise<OfxImportResult>;
+  };
+  readonly dashboard: {
+    getSummary(query: DashboardQuery): Promise<DashboardSummary>;
   };
 }

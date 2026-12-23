@@ -19,24 +19,29 @@ import {
   type Person,
   type User,
 } from "../packages/finance-app";
+import { formatBankAccountLabel } from "./bank-account-label";
 import {
   formatCentsForInput,
   parseOptionalNonNegativeBrlCents,
 } from "./brl";
 import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
-import {
-  EntryForm,
-  formatBankAccountLabel,
-  type EntryFormValues,
-} from "./EntryForm";
+import { EntryForm, type EntryFormValues } from "./EntryForm";
 import { EntryRowCard } from "./EntryRowCard";
 import { getErrorMessage } from "./error-message";
 
 const UNASSIGNED_FILTER_VALUE = "__unassigned__";
 
+export interface EntriesInitialFilter {
+  readonly referenceMonth?: string;
+  readonly bankAccountId?: string;
+  readonly personFilter?: string;
+  readonly classification?: EntryClassificationFilter;
+}
+
 interface EntriesPanelProps {
   readonly app: App;
   readonly user: User;
+  readonly initialFilter?: EntriesInitialFilter | null;
 }
 
 interface EntryFilterState {
@@ -81,7 +86,11 @@ function buildListFilter(filters: EntryFilterState): ListEntriesFilter {
   };
 }
 
-export function EntriesPanel({ app, user }: EntriesPanelProps) {
+export function EntriesPanel({
+  app,
+  user,
+  initialFilter,
+}: EntriesPanelProps) {
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -102,14 +111,17 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const [filters, setFilters] = useState<EntryFilterState>(() => ({
-    referenceMonth: getReferenceMonthForDate(
-      getTodayIsoDate(),
-      user.financialMonthStartDay,
-    ),
-    bankAccountId: "",
-    personFilter: "",
+    referenceMonth:
+      initialFilter?.referenceMonth !== undefined
+        ? initialFilter.referenceMonth
+        : getReferenceMonthForDate(
+            getTodayIsoDate(),
+            user.financialMonthStartDay,
+          ),
+    bankAccountId: initialFilter?.bankAccountId ?? "",
+    personFilter: initialFilter?.personFilter ?? "",
     categoryFilter: "",
-    classification: "all",
+    classification: initialFilter?.classification ?? "all",
     search: "",
   }));
 

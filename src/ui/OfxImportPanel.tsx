@@ -9,7 +9,7 @@ import type {
   OfxImportResult,
   Person,
 } from "../packages/finance-app";
-import { formatBankAccountLabel } from "./EntryForm";
+import { formatBankAccountLabel } from "./bank-account-label";
 import { getErrorMessage } from "./error-message";
 import { OfxPreviewSection } from "./OfxPreviewSection";
 
