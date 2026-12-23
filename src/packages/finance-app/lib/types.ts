@@ -168,6 +168,94 @@ export interface ListEntriesFilter {
   readonly classification?: EntryClassificationFilter;
 }
 
+export type GoalType = "monthly_limit" | "savings_goal";
+
+export type MonthlyLimitStatus = "ok" | "near_limit" | "exceeded";
+
+export interface MonthlyLimitGoal {
+  readonly id: string;
+  readonly userId: string;
+  readonly type: "monthly_limit";
+  readonly name: string;
+  readonly targetCents: number;
+  readonly categoryId: string | null;
+  readonly personId: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface MonthlyLimitProgress extends MonthlyLimitGoal {
+  readonly referenceMonth: string;
+  readonly spentCents: number;
+  readonly remainingCents: number;
+  readonly utilizationPercent: number;
+  readonly status: MonthlyLimitStatus;
+}
+
+export interface CreateMonthlyLimitInput {
+  readonly name: string;
+  readonly targetCents: number;
+  readonly categoryId?: string | null;
+  readonly personId?: string | null;
+}
+
+export interface UpdateMonthlyLimitInput {
+  readonly name: string;
+  readonly targetCents: number;
+  readonly categoryId?: string | null;
+  readonly personId?: string | null;
+}
+
+export interface ListMonthlyLimitsOptions {
+  readonly referenceMonth: string;
+}
+
+export interface SavingsGoal {
+  readonly id: string;
+  readonly userId: string;
+  readonly type: "savings_goal";
+  readonly name: string;
+  readonly targetCents: number;
+  readonly deadlineOn: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface SavingsGoalProgress extends SavingsGoal {
+  readonly accumulatedCents: number;
+  readonly remainingCents: number;
+  readonly progressPercent: number;
+  readonly contributionsCount: number;
+}
+
+export interface CreateSavingsGoalInput {
+  readonly name: string;
+  readonly targetCents: number;
+  readonly deadlineOn?: string | null;
+}
+
+export interface UpdateSavingsGoalInput {
+  readonly name: string;
+  readonly targetCents: number;
+  readonly deadlineOn?: string | null;
+}
+
+export interface GoalContribution {
+  readonly id: string;
+  readonly userId: string;
+  readonly goalId: string;
+  readonly amountCents: number;
+  readonly contributedOn: string;
+  readonly note: string | null;
+  readonly createdAt: string;
+}
+
+export interface CreateGoalContributionInput {
+  readonly amountCents: number;
+  readonly contributedOn: string;
+  readonly note?: string | null;
+}
+
 export type OfxVersion = "1.x" | "2.x";
 
 export type OfxDetectedEncoding =
@@ -256,6 +344,29 @@ export interface App {
     update(id: string, input: UpdateEntryInput): Promise<Entry>;
     classify(id: string, input: ClassifyEntryInput): Promise<Entry>;
     delete(id: string): Promise<void>;
+  };
+  readonly goals: {
+    listMonthlyLimits(
+      options: ListMonthlyLimitsOptions,
+    ): Promise<MonthlyLimitProgress[]>;
+    createMonthlyLimit(input: CreateMonthlyLimitInput): Promise<MonthlyLimitGoal>;
+    updateMonthlyLimit(
+      id: string,
+      input: UpdateMonthlyLimitInput,
+    ): Promise<MonthlyLimitGoal>;
+    listSavingsGoals(): Promise<SavingsGoalProgress[]>;
+    createSavingsGoal(input: CreateSavingsGoalInput): Promise<SavingsGoal>;
+    updateSavingsGoal(
+      id: string,
+      input: UpdateSavingsGoalInput,
+    ): Promise<SavingsGoal>;
+    delete(id: string): Promise<void>;
+    listContributions(goalId: string): Promise<GoalContribution[]>;
+    addContribution(
+      goalId: string,
+      input: CreateGoalContributionInput,
+    ): Promise<GoalContribution>;
+    deleteContribution(contributionId: string): Promise<void>;
   };
   readonly ofxImport: {
     preview(input: PreviewOfxImportInput): Promise<OfxImportPreview>;

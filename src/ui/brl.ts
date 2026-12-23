@@ -90,6 +90,14 @@ export function parseOptionalNonNegativeBrlCents(raw: string): ParseBrlResult {
   return { ok: true, value: totalCents };
 }
 
+export function parsePositiveBrlCents(raw: string): number | null {
+  const parsed = parseOptionalNonNegativeBrlCents(raw);
+  if (!parsed.ok || parsed.value === null || parsed.value <= 0) {
+    return null;
+  }
+  return parsed.value;
+}
+
 export function parseOptionalSignedBrlCents(raw: string): ParseBrlResult {
   const trimmed = raw.trim();
   if (!trimmed) {

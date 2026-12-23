@@ -423,4 +423,79 @@ describe("Pessoas e Categorias UI", () => {
     expect(preserved).toHaveLength(2);
     expect(preserved.every((e) => e.personId === null && e.categoryId === null)).toBe(true);
   });
+
+  it("shows exact linked Metas count before deleting a Pessoa or Categoria and unlinks them safely", async () => {
+    const { app, user } = await setupUiTest(createTestDb);
+
+    await app.auth.register({
+      name: "Ana Silva",
+      username: "ana",
+      password: "senha-forte-123",
+    });
+
+    await loginViaUi(user, "ana", "senha-forte-123");
+    await screen.findByRole("heading", { name: /olá, ana silva/i });
+
+    const maria = await app.people.create({ name: "Maria" });
+    const viagem = await app.categories.create({ name: "Viagem" });
+
+    await app.goals.createMonthlyLimit({
+      name: "Limite Viagem Maria",
+      targetCents: 100_000,
+      personId: maria.id,
+      categoryId: viagem.id,
+    });
+    await app.goals.createMonthlyLimit({
+      name: "Limite Geral Maria",
+      targetCents: 150_000,
+      personId: maria.id,
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: /^pessoas e categorias$/i }),
+    );
+
+    const peopleSection = await screen.findByRole("region", {
+      name: /^pessoas$/i,
+    });
+    const mariaCard = (
+      await within(peopleSection).findByText("Maria")
+    ).closest("li")!;
+    await user.click(
+      within(mariaCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      await within(mariaCard).findByText(/0 lançamentos e 2 metas/i),
+    ).toBeInTheDocument();
+    await user.click(
+      within(mariaCard).getByRole("button", { name: /confirmar exclusão/i }),
+    );
+    await within(peopleSection).findByRole("status");
+
+    const categoriesSection = screen.getByRole("region", {
+      name: /^categorias$/i,
+    });
+    const viagemCard = within(categoriesSection)
+      .getByText("Viagem")
+      .closest("li")!;
+    await user.click(
+      within(viagemCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      await within(viagemCard).findByText(/0 lançamentos e 1 meta/i),
+    ).toBeInTheDocument();
+    await user.click(
+      within(viagemCard).getByRole("button", { name: /confirmar exclusão/i }),
+    );
+    await within(categoriesSection).findByRole("status");
+
+    // Both Metas remain preserved with unlinked personId/categoryId
+    const preservedGoals = await app.goals.listMonthlyLimits({
+      referenceMonth: "2026-03",
+    });
+    expect(preservedGoals).toHaveLength(2);
+    expect(
+      preservedGoals.every((g) => g.personId === null && g.categoryId === null),
+    ).toBe(true);
+  });
 });

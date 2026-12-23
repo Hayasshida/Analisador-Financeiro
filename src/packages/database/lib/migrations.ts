@@ -92,6 +92,38 @@ const MIGRATIONS: readonly Migration[] = [
         WHERE import_key IS NOT NULL`,
     ],
   },
+  {
+    version: 5,
+    name: "005_goals_and_contributions",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS goals (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type TEXT NOT NULL CHECK (type IN ('monthly_limit', 'savings_goal')),
+        name TEXT NOT NULL,
+        target_cents INTEGER NOT NULL CHECK (target_cents > 0),
+        category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+        person_id TEXT REFERENCES people(id) ON DELETE SET NULL,
+        deadline_on TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_goals_user_id ON goals (user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_goals_category_id ON goals (category_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_goals_person_id ON goals (person_id)`,
+      `CREATE TABLE IF NOT EXISTS goal_contributions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+        amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+        contributed_on TEXT NOT NULL,
+        note TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_goal_contributions_user_id ON goal_contributions (user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_goal_contributions_goal_id ON goal_contributions (goal_id)`,
+    ],
+  },
 ];
 
 export async function runMigrations(db: SqlExecutor): Promise<void> {

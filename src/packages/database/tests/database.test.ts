@@ -393,4 +393,149 @@ describe("In-memory SQLite executor and initial migrations", () => {
       isForeignKeyConstraintError(new Error("UNIQUE constraint failed: a.b")),
     ).toBe(false);
   });
+
+  it("creates goals and goal_contributions tables enforcing user FK, goal type/amount checks, SET NULL on category/person, and CASCADE on goal_contributions", async () => {
+    const db = createTestDb();
+    await runMigrations(db);
+
+    await insertUser(db, "user-1", "ana");
+    await db.execute(
+      `INSERT INTO people (id, user_id, name, created_at)
+       VALUES ($1, $2, $3, $4)`,
+      ["person-1", "user-1", "Maria", "2026-01-01T00:00:00.000Z"],
+    );
+    await db.execute(
+      `INSERT INTO categories (id, user_id, name, created_at)
+       VALUES ($1, $2, $3, $4)`,
+      ["cat-1", "user-1", "Alimentação", "2026-01-01T00:00:00.000Z"],
+    );
+
+    // Valid monthly_limit goal referencing category and person
+    await db.execute(
+      `INSERT INTO goals (
+        id, user_id, type, name, target_cents, category_id, person_id, deadline_on, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [
+        "goal-limit-1",
+        "user-1",
+        "monthly_limit",
+        "Limite Alimentação Maria",
+        100_000,
+        "cat-1",
+        "person-1",
+        null,
+        "2026-03-01T00:00:00.000Z",
+        "2026-03-01T00:00:00.000Z",
+      ],
+    );
+
+    // Valid savings_goal with contribution
+    await db.execute(
+      `INSERT INTO goals (
+        id, user_id, type, name, target_cents, category_id, person_id, deadline_on, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [
+        "goal-savings-1",
+        "user-1",
+        "savings_goal",
+        "Reserva de Emergência",
+        1_000_000,
+        null,
+        null,
+        "2026-12-31",
+        "2026-03-01T00:00:00.000Z",
+        "2026-03-01T00:00:00.000Z",
+      ],
+    );
+
+    await db.execute(
+      `INSERT INTO goal_contributions (
+        id, user_id, goal_id, amount_cents, contributed_on, note, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        "contrib-1",
+        "user-1",
+        "goal-savings-1",
+        250_000,
+        "2026-03-10",
+        "Aporte inicial",
+        "2026-03-10T12:00:00.000Z",
+      ],
+    );
+
+    // Invalid goal type rejected
+    await expect(
+      db.execute(
+        `INSERT INTO goals (
+          id, user_id, type, name, target_cents, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          "goal-bad-type",
+          "user-1",
+          "budget",
+          "Inválida",
+          10_000,
+          "2026-03-01T00:00:00.000Z",
+          "2026-03-01T00:00:00.000Z",
+        ],
+      ),
+    ).rejects.toThrow();
+
+    // Non-positive target_cents rejected
+    await expect(
+      db.execute(
+        `INSERT INTO goals (
+          id, user_id, type, name, target_cents, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          "goal-zero-target",
+          "user-1",
+          "monthly_limit",
+          "Zero",
+          0,
+          "2026-03-01T00:00:00.000Z",
+          "2026-03-01T00:00:00.000Z",
+        ],
+      ),
+    ).rejects.toThrow();
+
+    // Non-positive contribution amount_cents rejected
+    await expect(
+      db.execute(
+        `INSERT INTO goal_contributions (
+          id, user_id, goal_id, amount_cents, contributed_on, note, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          "contrib-zero",
+          "user-1",
+          "goal-savings-1",
+          0,
+          "2026-03-11",
+          null,
+          "2026-03-11T12:00:00.000Z",
+        ],
+      ),
+    ).rejects.toThrow();
+
+    // Deleting person and category sets person_id/category_id to NULL on goals without deleting the goal
+    await db.execute("DELETE FROM people WHERE id = $1", ["person-1"]);
+    await db.execute("DELETE FROM categories WHERE id = $1", ["cat-1"]);
+    const preservedGoal = await db.select<{
+      id: string;
+      category_id: string | null;
+      person_id: string | null;
+    }>("SELECT id, category_id, person_id FROM goals WHERE id = $1", [
+      "goal-limit-1",
+    ]);
+    expect(preservedGoal).toEqual([
+      { id: "goal-limit-1", category_id: null, person_id: null },
+    ]);
+
+    // Deleting the savings goal cascades to its goal_contributions
+    await db.execute("DELETE FROM goals WHERE id = $1", ["goal-savings-1"]);
+    const remainingContributions = await db.select<{ id: string }>(
+      "SELECT id FROM goal_contributions",
+    );
+    expect(remainingContributions).toEqual([]);
+  });
 });

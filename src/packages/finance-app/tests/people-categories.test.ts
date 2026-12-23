@@ -465,4 +465,75 @@ describe("Categorias: creation, editing, delete impact, deletion, and isolation"
       categoryId: lazer.id,
     });
   });
+
+  it("reports exact linked Metas count in delete impact and unlinks (SET NULL) without deleting Metas", async () => {
+    const { app } = await createAuthenticatedApp();
+
+    const maria = await app.people.create({ name: "Maria" });
+    const joao = await app.people.create({ name: "João" });
+    const categories = await app.categories.list();
+    const alimentacao = categories.find((c) => c.name === "Alimentação")!;
+    const lazer = categories.find((c) => c.name === "Lazer")!;
+
+    const g1 = await app.goals.createMonthlyLimit({
+      name: "Alimentação Maria",
+      targetCents: 60_000,
+      categoryId: alimentacao.id,
+      personId: maria.id,
+    });
+    const g2 = await app.goals.createMonthlyLimit({
+      name: "Geral Maria",
+      targetCents: 100_000,
+      personId: maria.id,
+    });
+    const g3 = await app.goals.createMonthlyLimit({
+      name: "Lazer João",
+      targetCents: 40_000,
+      categoryId: lazer.id,
+      personId: joao.id,
+    });
+
+    expect(await app.people.getDeleteImpact(maria.id)).toEqual({
+      entriesCount: 0,
+      goalsCount: 2,
+    });
+    expect(await app.people.getDeleteImpact(joao.id)).toEqual({
+      entriesCount: 0,
+      goalsCount: 1,
+    });
+    expect(await app.categories.getDeleteImpact(alimentacao.id)).toEqual({
+      entriesCount: 0,
+      goalsCount: 1,
+    });
+
+    // Deleting Maria preserves all Metas and sets personId = null on g1 and g2
+    await app.people.delete(maria.id);
+    const afterDeleteMaria = await app.goals.listMonthlyLimits({
+      referenceMonth: "2026-03",
+    });
+    expect(afterDeleteMaria).toHaveLength(3);
+    expect(afterDeleteMaria.find((g) => g.id === g1.id)).toMatchObject({
+      personId: null,
+      categoryId: alimentacao.id,
+    });
+    expect(afterDeleteMaria.find((g) => g.id === g2.id)).toMatchObject({
+      personId: null,
+      categoryId: null,
+    });
+    expect(afterDeleteMaria.find((g) => g.id === g3.id)).toMatchObject({
+      personId: joao.id,
+      categoryId: lazer.id,
+    });
+
+    // Deleting Alimentação preserves g1 and clears its categoryId
+    await app.categories.delete(alimentacao.id);
+    const afterDeleteAlimentacao = await app.goals.listMonthlyLimits({
+      referenceMonth: "2026-03",
+    });
+    expect(afterDeleteAlimentacao).toHaveLength(3);
+    expect(afterDeleteAlimentacao.find((g) => g.id === g1.id)).toMatchObject({
+      personId: null,
+      categoryId: null,
+    });
+  });
 });

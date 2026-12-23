@@ -4,6 +4,7 @@ import type { App, Category, User } from "../packages/finance-app";
 import { BankAccountsPanel } from "./BankAccountsPanel";
 import { formatCentsAsBrl } from "./brl";
 import { EntriesPanel } from "./EntriesPanel";
+import { GoalsPanel } from "./GoalsPanel";
 import { OfxImportPanel } from "./OfxImportPanel";
 import { PeopleCategoriesPanel } from "./PeopleCategoriesPanel";
 import { UserAreaPanel } from "./UserAreaPanel";
@@ -12,6 +13,7 @@ type ShellSection =
   | "overview"
   | "entries"
   | "ofx-import"
+  | "goals"
   | "bank-accounts"
   | "people-categories"
   | "user-area";
@@ -20,6 +22,7 @@ const NAV_SECTIONS: readonly { readonly id: ShellSection; readonly label: string
   { id: "overview", label: "Início" },
   { id: "entries", label: "Lançamentos" },
   { id: "ofx-import", label: "Importação OFX" },
+  { id: "goals", label: "Metas" },
   { id: "bank-accounts", label: "Contas Bancárias" },
   { id: "people-categories", label: "Pessoas e Categorias" },
   { id: "user-area", label: "Área do Usuário" },
@@ -184,6 +187,8 @@ export function AuthenticatedShell({
           <EntriesPanel app={app} user={user} />
         ) : activeSection === "ofx-import" ? (
           <OfxImportPanel app={app} filePicker={filePicker} />
+        ) : activeSection === "goals" ? (
+          <GoalsPanel app={app} user={user} />
         ) : activeSection === "bank-accounts" ? (
           <BankAccountsPanel app={app} />
         ) : activeSection === "people-categories" ? (
