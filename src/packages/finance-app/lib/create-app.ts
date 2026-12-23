@@ -3,6 +3,7 @@ import { createAuthService } from "./auth-service";
 import { createBankAccountService } from "./bank-account-service";
 import { createCategoryService } from "./category-service";
 import { createEntryService } from "./entry-service";
+import { createOfxImportService } from "./ofx-import-service";
 import { createPersonService } from "./person-service";
 import type { App } from "./types";
 import { createUserService } from "./user-service";
@@ -16,6 +17,7 @@ export async function createApp(db: SqlExecutor): Promise<App> {
   const categories = createCategoryService(db, requireCurrentUser);
   const bankAccounts = createBankAccountService(db, requireCurrentUser);
   const entries = createEntryService(db, requireCurrentUser);
+  const ofxImport = createOfxImportService(db, requireCurrentUser);
 
   return {
     auth,
@@ -24,5 +26,6 @@ export async function createApp(db: SqlExecutor): Promise<App> {
     categories,
     bankAccounts,
     entries,
+    ofxImport,
   };
 }

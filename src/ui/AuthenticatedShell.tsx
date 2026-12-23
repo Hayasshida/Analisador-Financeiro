@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
+import type { FilePicker } from "../packages/file-picker";
 import type { App, Category, User } from "../packages/finance-app";
 import { BankAccountsPanel } from "./BankAccountsPanel";
 import { formatCentsAsBrl } from "./brl";
 import { EntriesPanel } from "./EntriesPanel";
+import { OfxImportPanel } from "./OfxImportPanel";
 import { PeopleCategoriesPanel } from "./PeopleCategoriesPanel";
 import { UserAreaPanel } from "./UserAreaPanel";
 
 type ShellSection =
   | "overview"
   | "entries"
+  | "ofx-import"
   | "bank-accounts"
   | "people-categories"
   | "user-area";
@@ -16,6 +19,7 @@ type ShellSection =
 const NAV_SECTIONS: readonly { readonly id: ShellSection; readonly label: string }[] = [
   { id: "overview", label: "Início" },
   { id: "entries", label: "Lançamentos" },
+  { id: "ofx-import", label: "Importação OFX" },
   { id: "bank-accounts", label: "Contas Bancárias" },
   { id: "people-categories", label: "Pessoas e Categorias" },
   { id: "user-area", label: "Área do Usuário" },
@@ -112,6 +116,7 @@ function OverviewPanel({ app, user }: OverviewPanelProps) {
 
 interface AuthenticatedShellProps {
   readonly app: App;
+  readonly filePicker: FilePicker;
   readonly user: User;
   readonly onUserUpdated: (user: User) => void;
   readonly onLogout: () => void;
@@ -119,6 +124,7 @@ interface AuthenticatedShellProps {
 
 export function AuthenticatedShell({
   app,
+  filePicker,
   user,
   onUserUpdated,
   onLogout,
@@ -176,6 +182,8 @@ export function AuthenticatedShell({
           <OverviewPanel app={app} user={user} />
         ) : activeSection === "entries" ? (
           <EntriesPanel app={app} user={user} />
+        ) : activeSection === "ofx-import" ? (
+          <OfxImportPanel app={app} filePicker={filePicker} />
         ) : activeSection === "bank-accounts" ? (
           <BankAccountsPanel app={app} />
         ) : activeSection === "people-categories" ? (

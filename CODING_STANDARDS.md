@@ -21,6 +21,7 @@ Judgement-call standards for `/code-review`. Mechanical rules live in `tsconfig.
 - Drive filtered lists from a single cancellation-safe `useEffect` (guarded by an `active` flag and a `reloadTick` counter) rather than setting list state directly inside mutation handlers with closed-over filter values.
 - Sync or reset any open edit form whenever an inline action or delete modifies the item currently being edited.
 - Render full-list loading placeholders only before the first load completes (`!hasLoaded`), keeping the list mounted while filters change.
+- Clear or gate async derived state (previews, impact counts, summaries) whenever its driving inputs change, verify the loaded result matches the active inputs before committing, and keep mutation-specific button labels (`saving`/`confirming`) separate from read/picker loading flags.
 
 ## Testing seam discipline
 

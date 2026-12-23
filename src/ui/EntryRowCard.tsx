@@ -5,6 +5,7 @@ import type {
   Person,
 } from "../packages/finance-app";
 import { formatCentsAsBrl } from "./brl";
+import { ClassificationSelects } from "./ClassificationSelects";
 import { formatIsoDatePtBr } from "./dates";
 
 interface EntryRowCardProps {
@@ -64,45 +65,15 @@ export function EntryRowCard({
       </div>
 
       <div className="entry-card-controls">
-        <div className="entry-inline-classify">
-          <select
-            className="inline-select"
-            aria-label={`Pessoa de ${entry.description}`}
-            value={entry.personId ?? ""}
-            onChange={(event) =>
-              onQuickClassify(entry, {
-                personId: event.target.value || null,
-              })
-            }
-            disabled={busy}
-          >
-            <option value="">Não atribuído</option>
-            {people.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="inline-select"
-            aria-label={`Categoria de ${entry.description}`}
-            value={entry.categoryId ?? ""}
-            onChange={(event) =>
-              onQuickClassify(entry, {
-                categoryId: event.target.value || null,
-              })
-            }
-            disabled={busy}
-          >
-            <option value="">Sem Categoria</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <ClassificationSelects
+          description={entry.description}
+          personId={entry.personId}
+          categoryId={entry.categoryId}
+          people={people}
+          categories={categories}
+          disabled={busy}
+          onChange={(patch) => onQuickClassify(entry, patch)}
+        />
 
         <div className="entity-actions">
           <button

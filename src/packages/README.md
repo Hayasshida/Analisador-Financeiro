@@ -26,7 +26,7 @@ Import a package **only through its entry points (its root files)**—never reac
 
 **No cycles (`no-circular`)**: Value dependency cycles are forbidden across the codebase to keep module seams clean and navigable.
 
-**Repo guardrails (`no-direct-tauri-sql`, `database-independent-of-app`)**: Only `src/packages/database/` may import `@tauri-apps/plugin-sql`, and `src/packages/database/` may not depend on `src/packages/finance-app/` or `src/ui/`.
+**Repo guardrails (`no-direct-tauri-sql`, `database-independent-of-app`, `no-direct-tauri-file-picker`, `file-picker-independent-of-app`)**: Only `src/packages/database/` may import `@tauri-apps/plugin-sql` (and it may not depend on `src/packages/finance-app/` or `src/ui/`), and only `src/packages/file-picker/` may import `@tauri-apps/plugin-dialog` or `@tauri-apps/plugin-fs` (and it may not depend on `src/packages/finance-app/`, `src/packages/database/`, or `src/ui/`).
 
 ## Running the check
 

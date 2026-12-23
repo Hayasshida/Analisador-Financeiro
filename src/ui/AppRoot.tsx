@@ -1,13 +1,15 @@
 import { useState } from "react";
+import type { FilePicker } from "../packages/file-picker";
 import type { App, User } from "../packages/finance-app";
 import { AuthenticatedShell } from "./AuthenticatedShell";
 import { AuthScreen } from "./AuthScreen";
 
 interface AppRootProps {
   readonly app: App;
+  readonly filePicker: FilePicker;
 }
 
-export function AppRoot({ app }: AppRootProps) {
+export function AppRoot({ app, filePicker }: AppRootProps) {
   const [currentUser, setCurrentUser] = useState<User | null>(() =>
     app.auth.getCurrentUser(),
   );
@@ -25,6 +27,7 @@ export function AppRoot({ app }: AppRootProps) {
     <AuthenticatedShell
       key={currentUser.id}
       app={app}
+      filePicker={filePicker}
       user={currentUser}
       onUserUpdated={setCurrentUser}
       onLogout={handleLogout}
