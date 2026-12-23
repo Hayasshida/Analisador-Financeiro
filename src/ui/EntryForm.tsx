@@ -27,7 +27,8 @@ interface EntryFormProps {
   readonly hasActiveAccounts: boolean;
   readonly people: readonly Person[];
   readonly categories: readonly Category[];
-  readonly saving: boolean;
+  readonly busy: boolean;
+  readonly submitting: boolean;
   readonly errorMessage: string | null;
   readonly successMessage: string | null;
   readonly onChange: (patch: Partial<EntryFormValues>) => void;
@@ -43,7 +44,8 @@ export function EntryForm({
   hasActiveAccounts,
   people,
   categories,
-  saving,
+  busy,
+  submitting,
   errorMessage,
   successMessage,
   onChange,
@@ -51,7 +53,7 @@ export function EntryForm({
   onCancelEdit,
 }: EntryFormProps) {
   const isEditing = editingEntry !== null;
-  const formDisabled = saving || (!isEditing && !hasActiveAccounts);
+  const formDisabled = busy || (!isEditing && !hasActiveAccounts);
 
   return (
     <section className="panel" aria-labelledby="entries-heading">
@@ -226,7 +228,7 @@ export function EntryForm({
             className="primary-button"
             disabled={formDisabled}
           >
-            {saving
+            {submitting
               ? "Salvando..."
               : isEditing
                 ? "Salvar alterações"
@@ -237,7 +239,7 @@ export function EntryForm({
               type="button"
               className="secondary-button"
               onClick={onCancelEdit}
-              disabled={saving}
+              disabled={busy}
             >
               Cancelar edição
             </button>

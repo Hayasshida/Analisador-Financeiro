@@ -14,6 +14,13 @@ import { getErrorMessage } from "./error-message";
 
 type AccountView = "active" | "archived";
 
+type PendingAction =
+  | "idle"
+  | "saving-form"
+  | "archiving"
+  | "reactivating"
+  | "deleting";
+
 interface BankAccountsPanelProps {
   readonly app: App;
 }
@@ -39,22 +46,12 @@ const ACCOUNT_TYPE_LABELS: Readonly<Record<BankAccountType, string>> = {
   wallet: "Carteira",
 };
 
-async function fetchAccountLists(app: App): Promise<{
-  readonly activeAccounts: BankAccount[];
-  readonly archivedAccounts: BankAccount[];
-}> {
-  const [activeAccounts, archivedAccounts] = await Promise.all([
-    app.bankAccounts.list({ status: "active" }),
-    app.bankAccounts.list({ status: "archived" }),
-  ]);
-  return { activeAccounts, archivedAccounts };
-}
-
 interface BankAccountFormProps {
   readonly activeCount: number;
   readonly editingId: string | null;
   readonly values: BankAccountFormValues;
-  readonly saving: boolean;
+  readonly disabled: boolean;
+  readonly submitting: boolean;
   readonly errorMessage: string | null;
   readonly successMessage: string | null;
   readonly onChange: (patch: Partial<BankAccountFormValues>) => void;
@@ -66,7 +63,8 @@ function BankAccountForm({
   activeCount,
   editingId,
   values,
-  saving,
+  disabled,
+  submitting,
   errorMessage,
   successMessage,
   onChange,
@@ -96,7 +94,7 @@ function BankAccountForm({
               placeholder="Ex.: Conta Principal, Cartão Nubank"
               value={values.name}
               onChange={(event) => onChange({ name: event.target.value })}
-              disabled={saving}
+              disabled={disabled}
               required
             />
           </div>
@@ -114,7 +112,7 @@ function BankAccountForm({
               onChange={(event) =>
                 onChange({ institution: event.target.value })
               }
-              disabled={saving}
+              disabled={disabled}
             />
           </div>
         </div>
@@ -131,7 +129,7 @@ function BankAccountForm({
                   accountType: event.target.value as BankAccountType,
                 })
               }
-              disabled={saving}
+              disabled={disabled}
             >
               {BANK_ACCOUNT_TYPES.map((type) => (
                 <option key={type} value={type}>
@@ -155,7 +153,7 @@ function BankAccountForm({
               onChange={(event) =>
                 onChange({ initialBalanceInput: event.target.value })
               }
-              disabled={saving}
+              disabled={disabled}
             />
             <span className="field-hint">
               Deixe em branco para iniciar com R$ 0,00. Valores negativos são
@@ -177,8 +175,8 @@ function BankAccountForm({
         )}
 
         <div className="form-actions">
-          <button type="submit" className="primary-button" disabled={saving}>
-            {saving
+          <button type="submit" className="primary-button" disabled={disabled}>
+            {submitting
               ? "Salvando..."
               : editingId !== null
                 ? "Salvar alterações"
@@ -189,7 +187,7 @@ function BankAccountForm({
               type="button"
               className="secondary-button"
               onClick={onCancelEdit}
-              disabled={saving}
+              disabled={disabled}
             >
               Cancelar edição
             </button>
@@ -203,7 +201,8 @@ function BankAccountForm({
 interface BankAccountCardProps {
   readonly account: BankAccount;
   readonly view: AccountView;
-  readonly saving: boolean;
+  readonly disabled: boolean;
+  readonly deleting: boolean;
   readonly isConfirmingDelete: boolean;
   readonly onEdit: (account: BankAccount) => void;
   readonly onArchive: (account: BankAccount) => void;
@@ -216,7 +215,8 @@ interface BankAccountCardProps {
 function BankAccountCard({
   account,
   view,
-  saving,
+  disabled,
+  deleting,
   isConfirmingDelete,
   onEdit,
   onArchive,
@@ -259,7 +259,7 @@ function BankAccountCard({
           type="button"
           className="secondary-button"
           onClick={() => onEdit(account)}
-          disabled={saving}
+          disabled={disabled}
         >
           Editar
         </button>
@@ -268,7 +268,7 @@ function BankAccountCard({
             type="button"
             className="secondary-button"
             onClick={() => onArchive(account)}
-            disabled={saving}
+            disabled={disabled}
           >
             Arquivar
           </button>
@@ -277,7 +277,7 @@ function BankAccountCard({
             type="button"
             className="secondary-button"
             onClick={() => onReactivate(account)}
-            disabled={saving}
+            disabled={disabled}
           >
             Reativar
           </button>
@@ -286,7 +286,7 @@ function BankAccountCard({
           type="button"
           className="danger-button"
           onClick={() => onRequestDelete(account.id)}
-          disabled={saving}
+          disabled={disabled}
         >
           Excluir
         </button>
@@ -303,15 +303,15 @@ function BankAccountCard({
               type="button"
               className="danger-button"
               onClick={() => onConfirmDelete(account)}
-              disabled={saving}
+              disabled={disabled}
             >
-              Confirmar exclusão
+              {deleting ? "Excluindo..." : "Confirmar exclusão"}
             </button>
             <button
               type="button"
               className="secondary-button"
               onClick={onCancelDelete}
-              disabled={saving}
+              disabled={disabled}
             >
               Cancelar
             </button>
@@ -326,8 +326,9 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
   const [activeAccounts, setActiveAccounts] = useState<BankAccount[]>([]);
   const [archivedAccounts, setArchivedAccounts] = useState<BankAccount[]>([]);
   const [view, setView] = useState<AccountView>("active");
-  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formValues, setFormValues] =
@@ -335,58 +336,58 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null,
   );
-  const [saving, setSaving] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const isBusy = pendingAction !== "idle";
 
   const resetForm = useCallback(() => {
     setEditingId(null);
     setFormValues(INITIAL_FORM_VALUES);
   }, []);
 
-  const loadAccounts = useCallback(async () => {
-    setLoadError(null);
-    const lists = await fetchAccountLists(app);
-    setActiveAccounts(lists.activeAccounts);
-    setArchivedAccounts(lists.archivedAccounts);
-  }, [app]);
-
   useEffect(() => {
-    let active = true;
+    void app;
     setActiveAccounts([]);
     setArchivedAccounts([]);
     setView("active");
-    setLoading(true);
-    setLoadError(null);
+    setHasLoaded(false);
     resetForm();
     setConfirmingDeleteId(null);
     setErrorMessage(null);
     setSuccessMessage(null);
+  }, [app, resetForm]);
 
-    fetchAccountLists(app)
-      .then((lists) => {
+  useEffect(() => {
+    let active = true;
+    setLoadError(null);
+    void reloadTick;
+
+    Promise.all([
+      app.bankAccounts.list({ status: "active" }),
+      app.bankAccounts.list({ status: "archived" }),
+    ])
+      .then(([loadedActive, loadedArchived]) => {
         if (active) {
-          setActiveAccounts(lists.activeAccounts);
-          setArchivedAccounts(lists.archivedAccounts);
+          setActiveAccounts(loadedActive);
+          setArchivedAccounts(loadedArchived);
+          setHasLoaded(true);
         }
       })
       .catch(() => {
         if (active) {
           setLoadError(
-            "Não foi possível carregar as Contas Bancárias do usuário.",
+            "Não foi possível carregar as Contas Bancárias do Usuário.",
           );
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
+          setHasLoaded(true);
         }
       });
 
     return () => {
       active = false;
     };
-  }, [app, resetForm]);
+  }, [app, reloadTick]);
 
   const visibleAccounts =
     view === "active" ? activeAccounts : archivedAccounts;
@@ -415,22 +416,23 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
   }
 
   async function runAccountMutation(
+    actionKind: Exclude<PendingAction, "idle">,
     action: () => Promise<void>,
     message: string,
     onSuccess?: () => void,
   ) {
     setErrorMessage(null);
     setSuccessMessage(null);
-    setSaving(true);
+    setPendingAction(actionKind);
     try {
       await action();
-      await loadAccounts();
+      setReloadTick((current) => current + 1);
       onSuccess?.();
       setSuccessMessage(message);
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
-      setSaving(false);
+      setPendingAction("idle");
     }
   }
 
@@ -458,6 +460,7 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
 
     const isEditing = editingId !== null;
     await runAccountMutation(
+      "saving-form",
       async () => {
         if (isEditing) {
           await app.bankAccounts.update(editingId, payload);
@@ -480,6 +483,7 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
   async function handleArchive(account: BankAccount) {
     setConfirmingDeleteId(null);
     await runAccountMutation(
+      "archiving",
       async () => {
         await app.bankAccounts.archive(account.id);
       },
@@ -495,6 +499,7 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
   async function handleReactivate(account: BankAccount) {
     setConfirmingDeleteId(null);
     await runAccountMutation(
+      "reactivating",
       async () => {
         await app.bankAccounts.reactivate(account.id);
       },
@@ -510,6 +515,7 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
   async function handleConfirmDelete(account: BankAccount) {
     setConfirmingDeleteId(null);
     await runAccountMutation(
+      "deleting",
       async () => {
         await app.bankAccounts.delete(account.id);
       },
@@ -528,7 +534,8 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
         activeCount={activeAccounts.length}
         editingId={editingId}
         values={formValues}
-        saving={saving}
+        disabled={isBusy}
+        submitting={pendingAction === "saving-form"}
         errorMessage={errorMessage}
         successMessage={successMessage}
         onChange={handleFormChange}
@@ -581,7 +588,7 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
           </div>
         </div>
 
-        {loading ? (
+        {!hasLoaded ? (
           <p className="muted-text">Carregando Contas Bancárias...</p>
         ) : loadError ? (
           <p className="error-banner" role="alert">
@@ -603,7 +610,8 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
                 key={account.id}
                 account={account}
                 view={view}
-                saving={saving}
+                disabled={isBusy}
+                deleting={pendingAction === "deleting"}
                 isConfirmingDelete={confirmingDeleteId === account.id}
                 onEdit={startEditing}
                 onArchive={handleArchive}

@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  getFinancialMonthWindow,
   getReferenceMonthForDate,
-  shiftReferenceMonth,
   type App,
   type BankAccount,
   type DashboardQuery,
@@ -18,12 +16,13 @@ import {
   PersonBreakdownChart,
 } from "./DashboardCharts";
 import { DashboardGoalsSummarySection } from "./DashboardGoalsSummarySection";
-import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
+import { getTodayIsoDate, tryGetFinancialMonthWindow } from "./dates";
 import { getErrorMessage } from "./error-message";
 import {
   decodeTriStateFilter,
   UNASSIGNED_FILTER_VALUE,
 } from "./filter-values";
+import { FinancialMonthNavigator } from "./FinancialMonthNavigator";
 import { formatPercentPtBr } from "./percent";
 
 export interface DashboardPendingNavigationPreset {
@@ -102,16 +101,14 @@ export function DashboardPanel({
   const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const activeWindow = useMemo(() => {
-    try {
-      return getFinancialMonthWindow(
+  const activeWindow = useMemo(
+    () =>
+      tryGetFinancialMonthWindow(
         filters.referenceMonth,
         user.financialMonthStartDay,
-      );
-    } catch {
-      return null;
-    }
-  }, [filters.referenceMonth, user.financialMonthStartDay]);
+      ),
+    [filters.referenceMonth, user.financialMonthStartDay],
+  );
 
   const resolvedAccountName = useMemo(() => {
     const accountId = resolved?.bankAccountId ?? "";
@@ -197,16 +194,6 @@ export function DashboardPanel({
     };
   }, [app, activeWindow, filters, user.expectedMonthlyIncomeCents]);
 
-  function handleShiftMonth(delta: number) {
-    if (!activeWindow) {
-      return;
-    }
-    setFilters((current) => ({
-      ...current,
-      referenceMonth: shiftReferenceMonth(activeWindow.referenceMonth, delta),
-    }));
-  }
-
   function handleClearSecondaryFilters() {
     setFilters((current) => ({
       ...current,
@@ -236,67 +223,23 @@ export function DashboardPanel({
   return (
     <>
       <section className="panel" aria-labelledby="dashboard-heading">
-        <div className="panel-header panel-header--spread">
-          <div>
-            <h1 id="dashboard-heading">Olá, {user.name}</h1>
-            <p className="panel-description">
-              Dashboard analítico do seu <strong>Mês Financeiro</strong>.
-            </p>
-          </div>
-
-          <div
-            className="month-nav"
-            role="group"
-            aria-label="Navegar Mês Financeiro do Dashboard"
-          >
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => handleShiftMonth(-1)}
-              disabled={!activeWindow}
-            >
-              Mês anterior
-            </button>
-            <div className="field field--inline">
-              <label htmlFor="dashboard-filter-month" className="sr-only">
-                Mês Financeiro
-              </label>
-              <input
-                id="dashboard-filter-month"
-                type="month"
-                value={filters.referenceMonth}
-                onChange={(event) => {
-                  if (event.target.value) {
-                    setFilters((current) => ({
-                      ...current,
-                      referenceMonth: event.target.value,
-                    }));
-                  }
-                }}
-              />
+        <FinancialMonthNavigator
+          header={
+            <div>
+              <h1 id="dashboard-heading">Olá, {user.name}</h1>
+              <p className="panel-description">
+                Dashboard analítico do seu <strong>Mês Financeiro</strong>.
+              </p>
             </div>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => handleShiftMonth(1)}
-              disabled={!activeWindow}
-            >
-              Próximo mês
-            </button>
-          </div>
-        </div>
-
-        {activeWindow && (
-          <p className="window-preview">
-            <strong>Mês Financeiro</strong> ({activeWindow.referenceMonth},
-            início dia {activeWindow.startDay}):{" "}
-            <strong>
-              {formatIsoDatePtBr(activeWindow.startDate)} até{" "}
-              {formatIsoDatePtBr(activeWindow.endDate)}
-            </strong>
-            .
-          </p>
-        )}
+          }
+          referenceMonth={filters.referenceMonth}
+          financialMonthStartDay={user.financialMonthStartDay}
+          onChangeReferenceMonth={(referenceMonth) =>
+            setFilters((current) => ({ ...current, referenceMonth }))
+          }
+          navAriaLabel="Navegar Mês Financeiro do Dashboard"
+          inputId="dashboard-filter-month"
+        />
 
         <div className="dashboard-filters">
           <div className="form-grid entries-filters-row">

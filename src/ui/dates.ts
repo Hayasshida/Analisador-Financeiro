@@ -1,3 +1,22 @@
+import {
+  getFinancialMonthWindow,
+  type FinancialMonthWindow,
+} from "../packages/finance-app";
+
+export function tryGetFinancialMonthWindow(
+  referenceMonth: string,
+  startDay: number,
+): FinancialMonthWindow | null {
+  if (!referenceMonth) {
+    return null;
+  }
+  try {
+    return getFinancialMonthWindow(referenceMonth, startDay);
+  } catch {
+    return null;
+  }
+}
+
 export function getTodayIsoDate(now: Date = new Date()): string {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, "0");

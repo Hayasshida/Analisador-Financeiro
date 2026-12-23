@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useTestDatabase } from "../test/test-db";
 import {
@@ -45,8 +45,11 @@ describe("Área do Usuário UI", () => {
     await user.type(startDayInput, "5");
     await user.click(screen.getByRole("button", { name: /salvar alterações/i }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      /dados do usuário atualizados/i,
+    const profileSection = screen.getByRole("region", {
+      name: /^área do usuário$/i,
+    });
+    expect(await within(profileSection).findByRole("status")).toHaveTextContent(
+      "Dados do Usuário atualizados com sucesso.",
     );
     expect(app.auth.getCurrentUser()?.expectedMonthlyIncomeCents).toBe(525_075);
 
@@ -69,9 +72,12 @@ describe("Área do Usuário UI", () => {
     await user.type(screen.getByLabelText(/dia de início do mês financeiro/i), "28");
     await user.click(screen.getByRole("button", { name: /salvar alterações/i }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      /dados do usuário atualizados/i,
-    );
+    const reloadedProfileSection = screen.getByRole("region", {
+      name: /^área do usuário$/i,
+    });
+    expect(
+      await within(reloadedProfileSection).findByRole("status"),
+    ).toHaveTextContent("Dados do Usuário atualizados com sucesso.");
     expect(app.auth.getCurrentUser()?.expectedMonthlyIncomeCents).toBeNull();
     expect(app.auth.getCurrentUser()?.financialMonthStartDay).toBe(28);
   });
@@ -146,9 +152,12 @@ describe("Área do Usuário UI", () => {
     );
     await user.click(screen.getByRole("button", { name: /alterar senha/i }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      /senha alterada com sucesso/i,
-    );
+    const passwordSection = screen.getByRole("region", {
+      name: /^alterar senha$/i,
+    });
+    expect(
+      await within(passwordSection).findByRole("status"),
+    ).toHaveTextContent(/senha alterada com sucesso/i);
 
     await user.click(screen.getByRole("button", { name: /^sair$/i }));
 

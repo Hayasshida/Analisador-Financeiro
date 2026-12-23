@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import type { App, DeletionImpact } from "../packages/finance-app";
 import { getErrorMessage } from "./error-message";
 
@@ -93,14 +99,16 @@ interface NamedEntitySectionProps {
 
 function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
   const [items, setItems] = useState<NamedEntity[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState("");
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
     null,
   );
+  const impactRequestIdRef = useRef(0);
   const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -113,41 +121,49 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
   }, []);
 
   useEffect(() => {
-    let active = true;
+    void service;
     setItems([]);
-    setLoading(true);
-    setLoadError(null);
+    setHasLoaded(false);
     resetForm();
+    impactRequestIdRef.current += 1;
     setPendingDelete(null);
     setErrorMessage(null);
     setSuccessMessage(null);
+
+    return () => {
+      impactRequestIdRef.current += 1;
+    };
+  }, [service, resetForm]);
+
+  useEffect(() => {
+    let active = true;
+    setLoadError(null);
+    void reloadTick;
 
     service
       .list()
       .then((loaded) => {
         if (active) {
           setItems(loaded);
+          setHasLoaded(true);
         }
       })
       .catch(() => {
         if (active) {
           setLoadError(copy.loadErrorMessage);
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
+          setHasLoaded(true);
         }
       });
 
     return () => {
       active = false;
     };
-  }, [service, copy.loadErrorMessage, resetForm]);
+  }, [service, copy.loadErrorMessage, reloadTick]);
 
   function startEditing(item: NamedEntity) {
     setEditingId(item.id);
     setNameInput(item.name);
+    impactRequestIdRef.current += 1;
     setPendingDelete(null);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -184,26 +200,31 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
       } else {
         await service.create({ name: nameInput });
       }
-      const nextItems = await service.list();
-      setItems(nextItems);
+      setReloadTick((current) => current + 1);
       resetForm();
+      impactRequestIdRef.current += 1;
       setPendingDelete(null);
       setSuccessMessage(isEditing ? copy.updatedMessage : copy.createdMessage);
     });
   }
 
   async function handleRequestDelete(item: NamedEntity) {
+    impactRequestIdRef.current += 1;
+    const requestId = impactRequestIdRef.current;
+    setPendingDelete(null);
     await runAction("loading-impact", async () => {
       const impact = await service.getDeleteImpact(item.id);
-      setPendingDelete({ itemId: item.id, impact });
+      if (impactRequestIdRef.current === requestId) {
+        setPendingDelete({ itemId: item.id, impact });
+      }
     });
   }
 
   async function handleConfirmDelete(item: NamedEntity) {
     await runAction("deleting", async () => {
       await service.delete(item.id);
-      const nextItems = await service.list();
-      setItems(nextItems);
+      setReloadTick((current) => current + 1);
+      impactRequestIdRef.current += 1;
       setPendingDelete(null);
       if (editingId === item.id) {
         resetForm();
@@ -269,7 +290,7 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
       </form>
 
       <div className="entity-list-section">
-        {loading ? (
+        {!hasLoaded ? (
           <p className="muted-text">{copy.loadingMessage}</p>
         ) : loadError ? (
           <p className="error-banner" role="alert">
@@ -336,7 +357,10 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
                         <button
                           type="button"
                           className="secondary-button"
-                          onClick={() => setPendingDelete(null)}
+                          onClick={() => {
+                            impactRequestIdRef.current += 1;
+                            setPendingDelete(null);
+                          }}
                           disabled={isBusy}
                         >
                           Cancelar

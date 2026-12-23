@@ -2,6 +2,7 @@ import type { DashboardGoalsSummary } from "../packages/finance-app";
 import { formatCentsAsBrl } from "./brl";
 import { formatIsoDatePtBr } from "./dates";
 import { MONTHLY_LIMIT_STATUS_LABELS } from "./goal-labels";
+import { GoalProgressBar } from "./GoalProgressBar";
 import { formatPercentPtBr } from "./percent";
 
 interface DashboardGoalsSummarySectionProps {
@@ -47,49 +48,35 @@ export function DashboardGoalsSummarySection({
               className="dashboard-goal-list"
               aria-label="Resumo de Limites de Gasto Mensal"
             >
-              {goals.monthlyLimits.map((goal) => {
-                const barWidth = Math.min(
-                  100,
-                  Math.max(0, goal.utilizationPercent),
-                );
-                return (
-                  <li
-                    key={goal.id}
-                    className={`dashboard-goal-item dashboard-goal-item--${goal.status}`}
-                  >
-                    <div className="dashboard-goal-item-header">
-                      <strong>{goal.name}</strong>
-                      <span
-                        className={`goal-status-badge goal-status-badge--${goal.status}`}
-                      >
-                        {MONTHLY_LIMIT_STATUS_LABELS[goal.status]}
-                      </span>
-                    </div>
-                    <div
-                      className="goal-progress-track"
-                      role="progressbar"
-                      aria-label={`Progresso de ${goal.name}`}
-                      aria-valuenow={Math.round(goal.utilizationPercent)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
+              {goals.monthlyLimits.map((goal) => (
+                <li
+                  key={goal.id}
+                  className={`dashboard-goal-item dashboard-goal-item--${goal.status}`}
+                >
+                  <div className="dashboard-goal-item-header">
+                    <strong>{goal.name}</strong>
+                    <span
+                      className={`goal-status-badge goal-status-badge--${goal.status}`}
                     >
-                      <div
-                        className={`goal-progress-bar goal-progress-bar--${goal.status}`}
-                        style={{ width: `${barWidth}%` }}
-                      />
-                    </div>
-                    <div className="dashboard-goal-item-meta">
-                      <span>
-                        {formatCentsAsBrl(goal.spentCents)} de{" "}
-                        {formatCentsAsBrl(goal.targetCents)}
-                      </span>
-                      <strong>
-                        {formatPercentPtBr(goal.utilizationPercent)}
-                      </strong>
-                    </div>
-                  </li>
-                );
-              })}
+                      {MONTHLY_LIMIT_STATUS_LABELS[goal.status]}
+                    </span>
+                  </div>
+                  <GoalProgressBar
+                    label={goal.name}
+                    percent={goal.utilizationPercent}
+                    tone={goal.status}
+                  />
+                  <div className="dashboard-goal-item-meta">
+                    <span>
+                      {formatCentsAsBrl(goal.spentCents)} de{" "}
+                      {formatCentsAsBrl(goal.targetCents)}
+                    </span>
+                    <strong>
+                      {formatPercentPtBr(goal.utilizationPercent)}
+                    </strong>
+                  </div>
+                </li>
+              ))}
             </ul>
           )}
         </div>
@@ -106,10 +93,6 @@ export function DashboardGoalsSummarySection({
               aria-label="Resumo de Objetivos de Economia"
             >
               {goals.savingsGoals.map((goal) => {
-                const barWidth = Math.min(
-                  100,
-                  Math.max(0, goal.progressPercent),
-                );
                 const isCompleted = goal.accumulatedCents >= goal.targetCents;
                 return (
                   <li
@@ -132,19 +115,10 @@ export function DashboardGoalsSummarySection({
                         </span>
                       ) : null}
                     </div>
-                    <div
-                      className="goal-progress-track"
-                      role="progressbar"
-                      aria-label={`Progresso de ${goal.name}`}
-                      aria-valuenow={Math.round(goal.progressPercent)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <div
-                        className="goal-progress-bar goal-progress-bar--ok"
-                        style={{ width: `${barWidth}%` }}
-                      />
-                    </div>
+                    <GoalProgressBar
+                      label={goal.name}
+                      percent={goal.progressPercent}
+                    />
                     <div className="dashboard-goal-item-meta">
                       <span>
                         {formatCentsAsBrl(goal.accumulatedCents)} de{" "}

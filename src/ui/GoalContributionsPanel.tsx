@@ -10,6 +10,8 @@ interface ContributionFormValues {
   readonly note: string;
 }
 
+type PendingAction = "idle" | "saving-form" | "deleting";
+
 function createInitialContributionForm(): ContributionFormValues {
   return {
     amountInput: "",
@@ -44,11 +46,12 @@ export function GoalContributionsPanel({
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null,
   );
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const isDisabled = busy || parentBusy;
+  const isBusy = pendingAction !== "idle";
+  const isDisabled = isBusy || parentBusy;
   const hasLoadedCurrentGoal = loadedGoalId === goalId;
 
   useEffect(() => {
@@ -77,12 +80,13 @@ export function GoalContributionsPanel({
   }, [app, goalId, reloadTick]);
 
   async function runContributionMutation(
+    actionKind: Exclude<PendingAction, "idle">,
     action: () => Promise<void>,
     message: string,
   ) {
     setErrorMessage(null);
     setSuccessMessage(null);
-    setBusy(true);
+    setPendingAction(actionKind);
     try {
       await action();
       setReloadTick((current) => current + 1);
@@ -91,7 +95,7 @@ export function GoalContributionsPanel({
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
-      setBusy(false);
+      setPendingAction("idle");
     }
   }
 
@@ -114,17 +118,25 @@ export function GoalContributionsPanel({
       note: form.note.trim() || null,
     };
 
-    await runContributionMutation(async () => {
-      await app.goals.addContribution(goalId, payload);
-      setForm(createInitialContributionForm());
-    }, "Aporte registrado com sucesso.");
+    await runContributionMutation(
+      "saving-form",
+      async () => {
+        await app.goals.addContribution(goalId, payload);
+        setForm(createInitialContributionForm());
+      },
+      "Aporte registrado com sucesso.",
+    );
   }
 
   async function handleConfirmDelete(contributionId: string) {
     setConfirmingDeleteId(null);
-    await runContributionMutation(async () => {
-      await app.goals.deleteContribution(contributionId);
-    }, "Aporte excluído com sucesso.");
+    await runContributionMutation(
+      "deleting",
+      async () => {
+        await app.goals.deleteContribution(contributionId);
+      },
+      "Aporte excluído com sucesso.",
+    );
   }
 
   return (
@@ -212,7 +224,9 @@ export function GoalContributionsPanel({
             className="primary-button"
             disabled={isDisabled}
           >
-            {busy ? "Registrando..." : "Registrar Aporte"}
+            {pendingAction === "saving-form"
+              ? "Registrando..."
+              : "Registrar Aporte"}
           </button>
         </div>
       </form>
@@ -266,7 +280,9 @@ export function GoalContributionsPanel({
                       onClick={() => handleConfirmDelete(contribution.id)}
                       disabled={isDisabled}
                     >
-                      Confirmar exclusão
+                      {pendingAction === "deleting"
+                        ? "Excluindo..."
+                        : "Confirmar exclusão"}
                     </button>
                     <button
                       type="button"
