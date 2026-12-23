@@ -1,4 +1,5 @@
 import type { SqlExecutor, SqlParam } from "../../database";
+import { BANK_ACCOUNT_CURRENT_BALANCE_SQL } from "./bank-account-balance-sql";
 import {
   getFinancialMonthWindow,
   getReferenceMonthForDate,
@@ -173,15 +174,7 @@ export function createDashboardService(
         query.bankAccountId !== undefined
           ? "AND bank_accounts.id = $2"
           : "AND bank_accounts.archived_at IS NULL";
-      const balanceSql = `SELECT COALESCE(SUM(
-          bank_accounts.initial_balance_cents + COALESCE(
-            (SELECT SUM(entries.amount_cents)
-             FROM entries
-             WHERE entries.bank_account_id = bank_accounts.id
-               AND entries.user_id = bank_accounts.user_id),
-            0
-          )
-        ), 0) AS total_balance_cents
+      const balanceSql = `SELECT COALESCE(SUM(${BANK_ACCOUNT_CURRENT_BALANCE_SQL}), 0) AS total_balance_cents
         FROM bank_accounts
         WHERE bank_accounts.user_id = $1
           ${balanceFilterCondition}`;
