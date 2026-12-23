@@ -67,7 +67,7 @@ export function createUserService(
       const name = input.name.trim();
 
       if (!name) {
-        throw new AppError("VALIDATION_ERROR", "Informe o nome do usuário.");
+        throw new AppError("VALIDATION_ERROR", "Informe o nome do Usuário.");
       }
 
       assertValidExpectedMonthlyIncomeCents(input.expectedMonthlyIncomeCents);

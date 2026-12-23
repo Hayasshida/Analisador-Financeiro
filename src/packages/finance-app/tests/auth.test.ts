@@ -112,7 +112,7 @@ describe("Auth, seed categories, and session isolation", () => {
       }),
     ).rejects.toMatchObject({
       code: "USERNAME_ALREADY_EXISTS",
-      message: "Já existe um usuário cadastrado com este login.",
+      message: "Já existe um Usuário cadastrado com este login.",
     });
 
     await expect(
@@ -121,7 +121,10 @@ describe("Auth, seed categories, and session isolation", () => {
         username: "novo",
         password: "senha-valida",
       }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: "Informe o nome do Usuário.",
+    });
 
     await expect(
       app.auth.register({
@@ -160,9 +163,67 @@ describe("Auth, seed categories, and session isolation", () => {
     if (rejected?.status === "rejected") {
       expect(rejected.reason).toMatchObject({
         code: "USERNAME_ALREADY_EXISTS",
-        message: "Já existe um usuário cadastrado com este login.",
+        message: "Já existe um Usuário cadastrado com este login.",
       });
     }
+  });
+
+  it("normalizes accented pt-BR logins across Unicode NFC/NFD forms and casing on register and login", async () => {
+    const db = createTestDb();
+    const app = await createApp(db);
+
+    const registered = await app.auth.register({
+      name: "José Oliveira",
+      username: "  Jos\u00e9  ",
+      password: "senha-forte-123",
+    });
+
+    expect(registered.username).toBe("jos\u00e9");
+
+    // NFD decomposed accent ("jose\u0301") must be treated as duplicate of NFC ("jos\u00e9")
+    await expect(
+      app.auth.register({
+        name: "Outro José",
+        username: "jose\u0301",
+        password: "outra-senha-123",
+      }),
+    ).rejects.toMatchObject({
+      code: "USERNAME_ALREADY_EXISTS",
+      message: "Já existe um Usuário cadastrado com este login.",
+    });
+
+    // Uppercase accented variants (NFC and NFD) must also be treated as duplicate
+    await expect(
+      app.auth.register({
+        name: "José Maiúsculo",
+        username: "JOSÉ",
+        password: "outra-senha-123",
+      }),
+    ).rejects.toMatchObject({
+      code: "USERNAME_ALREADY_EXISTS",
+      message: "Já existe um Usuário cadastrado com este login.",
+    });
+
+    // Login must succeed with NFD decomposed form, uppercase NFC, and uppercase NFD
+    const loggedInNfd = await app.auth.login({
+      username: "  jose\u0301  ",
+      password: "senha-forte-123",
+    });
+    expect(loggedInNfd.id).toBe(registered.id);
+    app.auth.logout();
+
+    const loggedInUpperNfc = await app.auth.login({
+      username: "JOSÉ",
+      password: "senha-forte-123",
+    });
+    expect(loggedInUpperNfc.id).toBe(registered.id);
+    app.auth.logout();
+
+    const loggedInUpperNfd = await app.auth.login({
+      username: "JOSE\u0301",
+      password: "senha-forte-123",
+    });
+    expect(loggedInUpperNfd.id).toBe(registered.id);
   });
 
   it("rejects invalid login credentials without opening a session", async () => {

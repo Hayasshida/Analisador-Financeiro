@@ -1,3 +1,5 @@
+import { bytesToHex } from "./hex";
+
 export const MIN_PASSWORD_LENGTH = 6;
 
 const PBKDF2_ALGORITHM = "pbkdf2-sha256";
@@ -6,10 +8,6 @@ const SALT_BYTE_LENGTH = 16;
 const DERIVED_KEY_BIT_LENGTH = 256;
 
 const encoder = new TextEncoder();
-
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
   if (hex.length % 2 !== 0) {

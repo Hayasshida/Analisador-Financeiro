@@ -1,6 +1,7 @@
 import { AppError } from "./errors";
 import { assertValidIsoDate } from "./financial-month";
-import { normalizePtBrText } from "./named-entity-service";
+import { bytesToHex } from "./hex";
+import { normalizePtBrText } from "./pt-br-text";
 import type { OfxDetectedEncoding, OfxVersion } from "./types";
 
 export interface ParsedOfxEntry {
@@ -25,6 +26,9 @@ const UNSIGNED_DEBIT_TRNTYPES = new Set([
   "CHECK",
   "CASH",
   "REPEATPMT",
+  "PAYMENT",
+  "POS",
+  "ATM",
 ]);
 
 function isUtf8Label(value: string): boolean {
@@ -374,10 +378,7 @@ async function computeFallbackImportKey(
     "SHA-256",
     textEncoder.encode(canonical),
   );
-  const hex = Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-  return `fallback:${hex}`;
+  return `fallback:${bytesToHex(new Uint8Array(digest))}`;
 }
 
 export async function parseOfxDocument(

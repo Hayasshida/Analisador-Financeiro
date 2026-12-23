@@ -2,8 +2,9 @@ import {
   isForeignKeyConstraintError,
   type SqlExecutor,
 } from "../../database";
+import { BANK_ACCOUNT_CURRENT_BALANCE_SQL } from "./bank-account-balance-sql";
 import { AppError } from "./errors";
-import { compareByNamePtBr } from "./named-entity-service";
+import { compareByNamePtBr } from "./pt-br-text";
 import {
   BANK_ACCOUNT_TYPES,
   type App,
@@ -24,7 +25,7 @@ interface BankAccountRow {
   institution: string | null;
   account_type: BankAccountType;
   initial_balance_cents: number;
-  entries_total_cents: number;
+  current_balance_cents: number;
   archived_at: string | null;
   created_at: string;
 }
@@ -36,23 +37,10 @@ const BANK_ACCOUNT_SELECT_COLUMNS = `
   institution,
   account_type,
   initial_balance_cents,
-  COALESCE(
-    (SELECT SUM(entries.amount_cents)
-     FROM entries
-     WHERE entries.bank_account_id = bank_accounts.id
-       AND entries.user_id = bank_accounts.user_id),
-    0
-  ) AS entries_total_cents,
+  ${BANK_ACCOUNT_CURRENT_BALANCE_SQL} AS current_balance_cents,
   archived_at,
   created_at
 `;
-
-function computeCurrentBalanceCents(
-  initialBalanceCents: number,
-  entriesTotalCents: number,
-): number {
-  return initialBalanceCents + entriesTotalCents;
-}
 
 function mapBankAccountRow(row: BankAccountRow): BankAccount {
   return {
@@ -62,10 +50,7 @@ function mapBankAccountRow(row: BankAccountRow): BankAccount {
     institution: row.institution,
     accountType: row.account_type,
     initialBalanceCents: row.initial_balance_cents,
-    currentBalanceCents: computeCurrentBalanceCents(
-      row.initial_balance_cents,
-      row.entries_total_cents,
-    ),
+    currentBalanceCents: Number(row.current_balance_cents),
     archivedAt: row.archived_at,
     createdAt: row.created_at,
   };

@@ -274,6 +274,96 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
     ]);
   });
 
+  it("imports unsigned and explicitly negative PAYMENT, POS, and ATM OFX transactions as negative outflows", async () => {
+    const { app, account } = await createAuthenticatedFixture();
+
+    const ofxBytes = encodeUtf8(`<?xml version="1.0" encoding="UTF-8"?>
+<OFX>
+  <BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+    <STMTTRN>
+      <TRNTYPE>PAYMENT</TRNTYPE>
+      <DTPOSTED>20260310</DTPOSTED>
+      <TRNAMT>120.50</TRNAMT>
+      <FITID>unsigned-payment</FITID>
+      <MEMO>Pagamento Boleto Energia</MEMO>
+    </STMTTRN>
+    <STMTTRN>
+      <TRNTYPE>POS</TRNTYPE>
+      <DTPOSTED>20260311</DTPOSTED>
+      <TRNAMT>45.90</TRNAMT>
+      <FITID>unsigned-pos</FITID>
+      <MEMO>Compra Débito Padaria</MEMO>
+    </STMTTRN>
+    <STMTTRN>
+      <TRNTYPE>ATM</TRNTYPE>
+      <DTPOSTED>20260312</DTPOSTED>
+      <TRNAMT>200.00</TRNAMT>
+      <FITID>unsigned-atm</FITID>
+      <MEMO>Saque Caixa Eletrônico</MEMO>
+    </STMTTRN>
+    <STMTTRN>
+      <TRNTYPE>PAYMENT</TRNTYPE>
+      <DTPOSTED>20260313</DTPOSTED>
+      <TRNAMT>-89.90</TRNAMT>
+      <FITID>signed-payment</FITID>
+      <MEMO>Pagamento Internet</MEMO>
+    </STMTTRN>
+    <STMTTRN>
+      <TRNTYPE>POS</TRNTYPE>
+      <DTPOSTED>20260314</DTPOSTED>
+      <TRNAMT>-32.40</TRNAMT>
+      <FITID>signed-pos</FITID>
+      <MEMO>Compra Débito Farmácia</MEMO>
+    </STMTTRN>
+    <STMTTRN>
+      <TRNTYPE>ATM</TRNTYPE>
+      <DTPOSTED>20260315</DTPOSTED>
+      <TRNAMT>-150.00</TRNAMT>
+      <FITID>signed-atm</FITID>
+      <MEMO>Saque Banco 24h</MEMO>
+    </STMTTRN>
+  </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1>
+</OFX>`);
+
+    const preview = await app.ofxImport.preview({
+      bankAccountId: account.id,
+      bytes: ofxBytes,
+    });
+
+    expect(
+      preview.newItems.map((item) => ({
+        fitId: item.fitId,
+        amountCents: item.amountCents,
+      })),
+    ).toEqual([
+      { fitId: "unsigned-payment", amountCents: -12_050 },
+      { fitId: "unsigned-pos", amountCents: -4_590 },
+      { fitId: "unsigned-atm", amountCents: -20_000 },
+      { fitId: "signed-payment", amountCents: -8_990 },
+      { fitId: "signed-pos", amountCents: -3_240 },
+      { fitId: "signed-atm", amountCents: -15_000 },
+    ]);
+
+    const confirmed = await app.ofxImport.confirm({
+      bankAccountId: account.id,
+      bytes: ofxBytes,
+    });
+
+    expect(
+      confirmed.importedEntries.map((entry) => ({
+        importKey: entry.importKey,
+        amountCents: entry.amountCents,
+      })),
+    ).toEqual([
+      { importKey: "fitid:unsigned-payment", amountCents: -12_050 },
+      { importKey: "fitid:unsigned-pos", amountCents: -4_590 },
+      { importKey: "fitid:unsigned-atm", amountCents: -20_000 },
+      { importKey: "fitid:signed-payment", amountCents: -8_990 },
+      { importKey: "fitid:signed-pos", amountCents: -3_240 },
+      { importKey: "fitid:signed-atm", amountCents: -15_000 },
+    ]);
+  });
+
   it("deduplicates by Conta Bancária using FITID and deterministic fallback (date + amount + normalized pt-BR description), handles intra-file duplicates, and allows same file on another Conta Bancária", async () => {
     const { app, account } = await createAuthenticatedFixture();
     const otherAccount = await app.bankAccounts.create({

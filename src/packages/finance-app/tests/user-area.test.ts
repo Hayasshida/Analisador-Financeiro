@@ -109,7 +109,10 @@ describe("Área do Usuário: profile, expected monthly income, and Mês Financei
         expectedMonthlyIncomeCents: 500_000,
         financialMonthStartDay: 5,
       }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: "Informe o nome do Usuário.",
+    });
 
     for (const invalidDay of [0, -2, 29, 31, 10.5, Number.NaN]) {
       await expect(
