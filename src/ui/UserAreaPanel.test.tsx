@@ -2,7 +2,11 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useTestDatabase } from "../test/test-db";
-import { loginViaUi, setupUiTest } from "../test/ui-helpers";
+import {
+  loginAndWaitForShell,
+  loginViaUi,
+  setupUiTest,
+} from "../test/ui-helpers";
 
 const createTestDb = useTestDatabase();
 
@@ -22,7 +26,9 @@ describe("Área do Usuário UI", () => {
       await screen.findByRole("heading", { name: /olá, ana silva/i }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /área do usuário/i }));
+    await user.click(
+      screen.getByRole("button", { name: /^área do usuário$/i }),
+    );
 
     const nameInput = screen.getByLabelText(/^nome$/i);
     const incomeInput = screen.getByLabelText(/renda mensal esperada/i);
@@ -51,7 +57,9 @@ describe("Área do Usuário UI", () => {
       await screen.findByRole("heading", { name: /olá, ana carolina/i }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /área do usuário/i }));
+    await user.click(
+      screen.getByRole("button", { name: /^área do usuário$/i }),
+    );
     expect(screen.getByLabelText(/^nome$/i)).toHaveValue("Ana Carolina");
     expect(screen.getByLabelText(/renda mensal esperada/i)).toHaveValue("5.250,75");
     expect(screen.getByLabelText(/dia de início do mês financeiro/i)).toHaveValue(5);
@@ -77,10 +85,10 @@ describe("Área do Usuário UI", () => {
       password: "senha-correta",
     });
 
-    await loginViaUi(user, "carlos", "senha-correta");
-
-    await screen.findByRole("heading", { name: /olá, carlos lima/i });
-    await user.click(screen.getByRole("button", { name: /área do usuário/i }));
+    await loginAndWaitForShell(user, "carlos", "senha-correta");
+    await user.click(
+      screen.getByRole("button", { name: /^área do usuário$/i }),
+    );
 
     const startDayInput = screen.getByLabelText(/dia de início do mês financeiro/i);
     await user.clear(startDayInput);
@@ -106,10 +114,10 @@ describe("Área do Usuário UI", () => {
       password: "senha-antiga",
     });
 
-    await loginViaUi(user, "marina", "senha-antiga");
-
-    await screen.findByRole("heading", { name: /olá, marina souza/i });
-    await user.click(screen.getByRole("button", { name: /área do usuário/i }));
+    await loginAndWaitForShell(user, "marina", "senha-antiga");
+    await user.click(
+      screen.getByRole("button", { name: /^área do usuário$/i }),
+    );
 
     await user.type(screen.getByLabelText(/senha atual/i), "senha-errada");
     await user.type(screen.getByLabelText(/^nova senha$/i), "nova-senha-456");

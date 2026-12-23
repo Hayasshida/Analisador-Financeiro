@@ -1,38 +1,74 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createTauriSqlExecutor } from "./packages/database/tauri";
+import type { FilePicker } from "./packages/file-picker";
 import { createTauriFilePicker } from "./packages/file-picker/tauri";
+import { createTauriSqlExecutor } from "./packages/database/tauri";
 import { createApp, type App } from "./packages/finance-app";
 import { AppRoot } from "./ui/AppRoot";
 import "./ui/styles.css";
 
-const tauriFilePicker = createTauriFilePicker();
+interface BootState {
+  readonly app: App;
+  readonly filePicker: FilePicker;
+  readonly isMemoryPreview: boolean;
+}
 
-let appPromise: Promise<App> | null = null;
-
-function getOrInitializeApp(): Promise<App> {
-  if (!appPromise) {
-    appPromise = createTauriSqlExecutor()
-      .then((sqlExecutor) => createApp(sqlExecutor))
-      .catch((error) => {
-        appPromise = null;
-        throw error;
-      });
+function shouldUseMemoryPreview(): boolean {
+  if (!import.meta.env.DEV) {
+    return false;
   }
-  return appPromise;
+  const hasTauriRuntime = "__TAURI_INTERNALS__" in window;
+  const requestedPreview =
+    new URLSearchParams(window.location.search).get("preview") === "memory";
+  return !hasTauriRuntime || requestedPreview;
+}
+
+let bootPromise: Promise<BootState> | null = null;
+
+async function initializeApp(): Promise<BootState> {
+  if (shouldUseMemoryPreview()) {
+    const [{ createBrowserPreviewApp }, { createMemoryFilePicker }] =
+      await Promise.all([
+        import("./dev/browser-preview-app"),
+        import("./packages/file-picker/memory"),
+      ]);
+    return {
+      app: createBrowserPreviewApp(),
+      filePicker: createMemoryFilePicker(),
+      isMemoryPreview: true,
+    };
+  }
+
+  const sqlExecutor = await createTauriSqlExecutor();
+  const app = await createApp(sqlExecutor);
+  return {
+    app,
+    filePicker: createTauriFilePicker(),
+    isMemoryPreview: false,
+  };
+}
+
+function getOrInitializeApp(): Promise<BootState> {
+  if (!bootPromise) {
+    bootPromise = initializeApp().catch((error) => {
+      bootPromise = null;
+      throw error;
+    });
+  }
+  return bootPromise;
 }
 
 function BootstrapApp() {
-  const [app, setApp] = useState<App | null>(null);
+  const [bootState, setBootState] = useState<BootState | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
 
     getOrInitializeApp()
-      .then((instance) => {
+      .then((state) => {
         if (active) {
-          setApp(instance);
+          setBootState(state);
         }
       })
       .catch((error) => {
@@ -63,7 +99,7 @@ function BootstrapApp() {
     );
   }
 
-  if (!app) {
+  if (!bootState) {
     return (
       <main className="boot-screen">
         <section className="boot-card">
@@ -74,7 +110,16 @@ function BootstrapApp() {
     );
   }
 
-  return <AppRoot app={app} filePicker={tauriFilePicker} />;
+  return (
+    <>
+      {bootState.isMemoryPreview && (
+        <div className="dev-preview-banner" role="status">
+          Pré-visualização em memória — dados não persistidos em disco
+        </div>
+      )}
+      <AppRoot app={bootState.app} filePicker={bootState.filePicker} />
+    </>
+  );
 }
 
 const rootElement = document.getElementById("root");

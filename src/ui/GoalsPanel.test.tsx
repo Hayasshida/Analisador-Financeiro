@@ -2,7 +2,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useTestDatabase } from "../test/test-db";
-import { loginViaUi, setupUiTest } from "../test/ui-helpers";
+import { loginAndWaitForShell, setupUiTest } from "../test/ui-helpers";
 
 const createTestDb = useTestDatabase();
 
@@ -15,8 +15,7 @@ async function loginAndSeedBase(
     username: "ana",
     password: "senha-forte-123",
   });
-  await loginViaUi(user, "ana", "senha-forte-123");
-  await screen.findByRole("heading", { name: /olá, ana silva/i });
+  await loginAndWaitForShell(user, "ana", "senha-forte-123");
 
   const account = await app.bankAccounts.create({
     name: "Conta Principal",
@@ -392,8 +391,7 @@ describe("Metas UI", () => {
     });
 
     await user.click(screen.getByRole("button", { name: /^sair$/i }));
-    await loginViaUi(user, "bruno", "senha-bruno");
-    await screen.findByRole("heading", { name: /olá, bruno souza/i });
+    await loginAndWaitForShell(user, "bruno", "senha-bruno");
 
     await user.click(screen.getByRole("button", { name: /^metas$/i }));
     expect(

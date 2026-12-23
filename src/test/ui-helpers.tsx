@@ -27,3 +27,12 @@ export async function loginViaUi(
   await user.type(passwordInput, password);
   await user.click(screen.getByRole("button", { name: /^entrar$/i }));
 }
+
+export async function loginAndWaitForShell(
+  user: ReturnType<typeof userEvent.setup>,
+  username: string,
+  password: string,
+) {
+  await loginViaUi(user, username, password);
+  await screen.findByRole("navigation", { name: /navegação principal/i });
+}

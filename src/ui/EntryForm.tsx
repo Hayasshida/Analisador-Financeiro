@@ -5,6 +5,7 @@ import type {
   Entry,
   Person,
 } from "../packages/finance-app";
+import { formatBankAccountLabel } from "./bank-account-label";
 
 type EntryDirection = "expense" | "income";
 
@@ -16,10 +17,6 @@ export interface EntryFormValues {
   readonly bankAccountId: string;
   readonly personId: string;
   readonly categoryId: string;
-}
-
-export function formatBankAccountLabel(account: BankAccount): string {
-  return account.archivedAt ? `${account.name} (Arquivada)` : account.name;
 }
 
 interface EntryFormProps {

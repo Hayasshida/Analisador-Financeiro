@@ -16,6 +16,31 @@ export function formatIsoDatePtBr(isoDate: string): string {
   return `${day}/${month}/${year}`;
 }
 
+const SHORT_MONTH_NAMES_PT_BR = [
+  "jan",
+  "fev",
+  "mar",
+  "abr",
+  "mai",
+  "jun",
+  "jul",
+  "ago",
+  "set",
+  "out",
+  "nov",
+  "dez",
+] as const;
+
+export function formatReferenceMonthShortPtBr(referenceMonth: string): string {
+  const [yearStr = "", monthStr = ""] = referenceMonth.split("-");
+  const monthIndex = Number.parseInt(monthStr, 10) - 1;
+  const monthLabel = SHORT_MONTH_NAMES_PT_BR[monthIndex];
+  if (!monthLabel || yearStr.length !== 4) {
+    return referenceMonth;
+  }
+  return `${monthLabel}/${yearStr.slice(2)}`;
+}
+
 export function formatDeadlineDistancePtBr(
   deadlineIso: string,
   todayIso: string = getTodayIsoDate(),

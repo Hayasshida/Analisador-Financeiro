@@ -30,6 +30,9 @@ describe("Auth and authenticated shell UI", () => {
       await screen.findByRole("heading", { name: /olá, maria oliveira/i }),
     ).toBeInTheDocument();
 
+    await user.click(
+      screen.getByRole("button", { name: /^pessoas e categorias$/i }),
+    );
     expect(await screen.findByText("Alimentação")).toBeInTheDocument();
     expect(screen.getByText("Moradia")).toBeInTheDocument();
     expect(screen.getByText("Transporte")).toBeInTheDocument();

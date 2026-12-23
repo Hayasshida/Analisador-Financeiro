@@ -1,16 +1,19 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { FilePicker } from "../packages/file-picker";
-import type { App, Category, User } from "../packages/finance-app";
+import type { App, User } from "../packages/finance-app";
 import { BankAccountsPanel } from "./BankAccountsPanel";
-import { formatCentsAsBrl } from "./brl";
-import { EntriesPanel } from "./EntriesPanel";
+import {
+  DashboardPanel,
+  type DashboardPendingNavigationPreset,
+} from "./DashboardPanel";
+import { EntriesPanel, type EntriesInitialFilter } from "./EntriesPanel";
 import { GoalsPanel } from "./GoalsPanel";
 import { OfxImportPanel } from "./OfxImportPanel";
 import { PeopleCategoriesPanel } from "./PeopleCategoriesPanel";
 import { UserAreaPanel } from "./UserAreaPanel";
 
 type ShellSection =
-  | "overview"
+  | "dashboard"
   | "entries"
   | "ofx-import"
   | "goals"
@@ -18,8 +21,11 @@ type ShellSection =
   | "people-categories"
   | "user-area";
 
-const NAV_SECTIONS: readonly { readonly id: ShellSection; readonly label: string }[] = [
-  { id: "overview", label: "Início" },
+const NAV_SECTIONS: readonly {
+  readonly id: ShellSection;
+  readonly label: string;
+}[] = [
+  { id: "dashboard", label: "Dashboard" },
   { id: "entries", label: "Lançamentos" },
   { id: "ofx-import", label: "Importação OFX" },
   { id: "goals", label: "Metas" },
@@ -27,95 +33,6 @@ const NAV_SECTIONS: readonly { readonly id: ShellSection; readonly label: string
   { id: "people-categories", label: "Pessoas e Categorias" },
   { id: "user-area", label: "Área do Usuário" },
 ];
-
-interface OverviewPanelProps {
-  readonly app: App;
-  readonly user: User;
-}
-
-function OverviewPanel({ app, user }: OverviewPanelProps) {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    setCategories([]);
-    setLoading(true);
-    setLoadError(null);
-
-    app.categories
-      .list()
-      .then((items) => {
-        if (active) {
-          setCategories(items);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setLoadError("Não foi possível carregar as categorias do usuário.");
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [app]);
-
-  return (
-    <>
-      <section className="panel">
-        <h1>Olá, {user.name}</h1>
-        <p className="panel-description">
-          Sessão local autenticada. Seus dados financeiros estão isolados para o
-          Usuário <strong>@{user.username}</strong>.
-        </p>
-        <dl className="user-meta-summary">
-          <div>
-            <dt>Renda mensal esperada</dt>
-            <dd>
-              {user.expectedMonthlyIncomeCents !== null
-                ? formatCentsAsBrl(user.expectedMonthlyIncomeCents)
-                : "Não informada"}
-            </dd>
-          </div>
-          <div>
-            <dt>Início do Mês Financeiro</dt>
-            <dd>Dia {user.financialMonthStartDay}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section className="panel" aria-labelledby="categories-heading">
-        <div className="panel-header">
-          <h2 id="categories-heading">Categorias</h2>
-          <span className="count-pill">{categories.length}</span>
-        </div>
-
-        {loading ? (
-          <p className="muted-text">Carregando categorias...</p>
-        ) : loadError ? (
-          <p className="error-banner" role="alert">
-            {loadError}
-          </p>
-        ) : (
-          <ul className="category-grid">
-            {categories.map((category) => (
-              <li key={category.id} className="category-chip">
-                {category.name}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </>
-  );
-}
 
 interface AuthenticatedShellProps {
   readonly app: App;
@@ -132,7 +49,30 @@ export function AuthenticatedShell({
   onUserUpdated,
   onLogout,
 }: AuthenticatedShellProps) {
-  const [activeSection, setActiveSection] = useState<ShellSection>("overview");
+  const [activeSection, setActiveSection] = useState<ShellSection>("dashboard");
+  const [entriesInitialFilter, setEntriesInitialFilter] =
+    useState<EntriesInitialFilter | null>(null);
+  const [goalsInitialMonth, setGoalsInitialMonth] = useState<
+    string | undefined
+  >(undefined);
+
+  function handleSelectNavSection(section: ShellSection) {
+    setEntriesInitialFilter(null);
+    setGoalsInitialMonth(undefined);
+    setActiveSection(section);
+  }
+
+  function handleOpenPendingEntries(preset: DashboardPendingNavigationPreset) {
+    setEntriesInitialFilter(preset);
+    setGoalsInitialMonth(undefined);
+    setActiveSection("entries");
+  }
+
+  function handleOpenGoals(referenceMonth: string) {
+    setEntriesInitialFilter(null);
+    setGoalsInitialMonth(referenceMonth);
+    setActiveSection("goals");
+  }
 
   return (
     <div className="shell-layout">
@@ -158,7 +98,7 @@ export function AuthenticatedShell({
                   : "nav-button"
               }
               aria-current={activeSection === section.id ? "page" : undefined}
-              onClick={() => setActiveSection(section.id)}
+              onClick={() => handleSelectNavSection(section.id)}
             >
               {section.label}
             </button>
@@ -181,14 +121,28 @@ export function AuthenticatedShell({
       </header>
 
       <main className="shell-content">
-        {activeSection === "overview" ? (
-          <OverviewPanel app={app} user={user} />
+        {activeSection === "dashboard" ? (
+          <DashboardPanel
+            app={app}
+            user={user}
+            onOpenPendingEntries={handleOpenPendingEntries}
+            onOpenGoals={handleOpenGoals}
+            onOpenUserArea={() => handleSelectNavSection("user-area")}
+          />
         ) : activeSection === "entries" ? (
-          <EntriesPanel app={app} user={user} />
+          <EntriesPanel
+            app={app}
+            user={user}
+            initialFilter={entriesInitialFilter}
+          />
         ) : activeSection === "ofx-import" ? (
           <OfxImportPanel app={app} filePicker={filePicker} />
         ) : activeSection === "goals" ? (
-          <GoalsPanel app={app} user={user} />
+          <GoalsPanel
+            app={app}
+            user={user}
+            initialReferenceMonth={goalsInitialMonth}
+          />
         ) : activeSection === "bank-accounts" ? (
           <BankAccountsPanel app={app} />
         ) : activeSection === "people-categories" ? (

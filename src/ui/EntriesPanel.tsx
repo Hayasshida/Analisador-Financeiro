@@ -19,24 +19,31 @@ import {
   type Person,
   type User,
 } from "../packages/finance-app";
+import { formatBankAccountLabel } from "./bank-account-label";
 import {
   formatCentsForInput,
   parseOptionalNonNegativeBrlCents,
 } from "./brl";
 import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
-import {
-  EntryForm,
-  formatBankAccountLabel,
-  type EntryFormValues,
-} from "./EntryForm";
+import { EntryForm, type EntryFormValues } from "./EntryForm";
 import { EntryRowCard } from "./EntryRowCard";
 import { getErrorMessage } from "./error-message";
+import {
+  decodeTriStateFilter,
+  UNASSIGNED_FILTER_VALUE,
+} from "./filter-values";
 
-const UNASSIGNED_FILTER_VALUE = "__unassigned__";
+export interface EntriesInitialFilter {
+  readonly referenceMonth?: string;
+  readonly bankAccountId?: string;
+  readonly personFilter?: string;
+  readonly classification?: EntryClassificationFilter;
+}
 
 interface EntriesPanelProps {
   readonly app: App;
   readonly user: User;
+  readonly initialFilter?: EntriesInitialFilter | null;
 }
 
 interface EntryFilterState {
@@ -60,16 +67,6 @@ function createInitialFormValues(defaultBankAccountId: string): EntryFormValues 
   };
 }
 
-function decodeTriStateFilter(raw: string): string | null | undefined {
-  if (raw === "") {
-    return undefined;
-  }
-  if (raw === UNASSIGNED_FILTER_VALUE) {
-    return null;
-  }
-  return raw;
-}
-
 function buildListFilter(filters: EntryFilterState): ListEntriesFilter {
   return {
     referenceMonth: filters.referenceMonth || undefined,
@@ -81,7 +78,11 @@ function buildListFilter(filters: EntryFilterState): ListEntriesFilter {
   };
 }
 
-export function EntriesPanel({ app, user }: EntriesPanelProps) {
+export function EntriesPanel({
+  app,
+  user,
+  initialFilter,
+}: EntriesPanelProps) {
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -102,14 +103,17 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const [filters, setFilters] = useState<EntryFilterState>(() => ({
-    referenceMonth: getReferenceMonthForDate(
-      getTodayIsoDate(),
-      user.financialMonthStartDay,
-    ),
-    bankAccountId: "",
-    personFilter: "",
+    referenceMonth:
+      initialFilter?.referenceMonth !== undefined
+        ? initialFilter.referenceMonth
+        : getReferenceMonthForDate(
+            getTodayIsoDate(),
+            user.financialMonthStartDay,
+          ),
+    bankAccountId: initialFilter?.bankAccountId ?? "",
+    personFilter: initialFilter?.personFilter ?? "",
     categoryFilter: "",
-    classification: "all",
+    classification: initialFilter?.classification ?? "all",
     search: "",
   }));
 
@@ -252,6 +256,12 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
   function handleClearFilters() {
     setFilters((current) => ({
       ...current,
+      referenceMonth:
+        current.referenceMonth ||
+        getReferenceMonthForDate(
+          getTodayIsoDate(),
+          user.financialMonthStartDay,
+        ),
       bankAccountId: "",
       personFilter: "",
       categoryFilter: "",
@@ -441,7 +451,7 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
           </div>
         </div>
 
-        {activeWindow && (
+        {activeWindow ? (
           <p className="window-preview">
             <strong>Mês Financeiro</strong> ({activeWindow.referenceMonth},
             início dia {activeWindow.startDay}):{" "}
@@ -450,6 +460,12 @@ export function EntriesPanel({ app, user }: EntriesPanelProps) {
               {formatIsoDatePtBr(activeWindow.endDate)}
             </strong>
             .
+          </p>
+        ) : (
+          <p className="window-preview">
+            Exibindo <strong>Lançamentos</strong> de todos os{" "}
+            <strong>Meses Financeiros</strong>. Selecione um mês ou clique em{" "}
+            <strong>Limpar filtros</strong> para voltar ao mês atual.
           </p>
         )}
 
