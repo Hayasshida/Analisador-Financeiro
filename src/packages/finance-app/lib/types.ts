@@ -256,6 +256,54 @@ export interface CreateGoalContributionInput {
   readonly note?: string | null;
 }
 
+export type OfxVersion = "1.x" | "2.x";
+
+export type OfxDetectedEncoding =
+  | "utf-8"
+  | "utf-16le"
+  | "utf-16be"
+  | "windows-1252";
+
+export type OfxDuplicateReason = "already_imported" | "duplicate_in_file";
+
+export interface PreviewOfxImportInput {
+  readonly bankAccountId: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface OfxPreviewItem {
+  readonly importKey: string;
+  readonly fitId: string | null;
+  readonly occurredOn: string;
+  readonly amountCents: number;
+  readonly description: string;
+}
+
+export interface OfxPreviewDuplicateItem extends OfxPreviewItem {
+  readonly duplicateReason: OfxDuplicateReason;
+}
+
+export interface OfxImportPreview {
+  readonly bankAccountId: string;
+  readonly ofxVersion: OfxVersion;
+  readonly detectedEncoding: OfxDetectedEncoding;
+  readonly totalItems: number;
+  readonly newItems: readonly OfxPreviewItem[];
+  readonly duplicateItems: readonly OfxPreviewDuplicateItem[];
+}
+
+export interface ConfirmOfxImportInput {
+  readonly bankAccountId: string;
+  readonly bytes: Uint8Array;
+  readonly classifications?: Readonly<Record<string, ClassifyEntryInput>>;
+}
+
+export interface OfxImportResult {
+  readonly bankAccountId: string;
+  readonly importedEntries: readonly Entry[];
+  readonly skippedDuplicatesCount: number;
+}
+
 export interface App {
   readonly auth: {
     register(input: RegisterUserInput): Promise<User>;
@@ -319,5 +367,9 @@ export interface App {
       input: CreateGoalContributionInput,
     ): Promise<GoalContribution>;
     deleteContribution(contributionId: string): Promise<void>;
+  };
+  readonly ofxImport: {
+    preview(input: PreviewOfxImportInput): Promise<OfxImportPreview>;
+    confirm(input: ConfirmOfxImportInput): Promise<OfxImportResult>;
   };
 }

@@ -22,6 +22,7 @@ Judgement-call standards for `/code-review`. Mechanical rules live in `tsconfig.
 - Sync or reset any open edit form whenever an inline action or delete modifies the item currently being edited.
 - Render full-list loading placeholders only before the first load completes (`!hasLoaded`), keeping the list mounted while filters change.
 - Place shared pure UI helpers in dedicated modules (`src/ui/brl.ts`, `src/ui/dates.ts`, `src/ui/percent.ts`) rather than exporting them from a sibling `.tsx` component.
+- Clear or gate async derived state (previews, impact counts, summaries) whenever its driving inputs change, verify the loaded result matches the active inputs before committing, and keep mutation-specific button labels (`saving`/`confirming`) separate from read/picker loading flags.
 
 ## Testing seam discipline
 

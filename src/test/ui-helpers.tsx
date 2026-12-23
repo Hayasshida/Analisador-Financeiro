@@ -1,15 +1,17 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { InMemorySqlExecutor } from "../packages/database/memory";
+import { createMemoryFilePicker } from "../packages/file-picker/memory";
 import { createApp } from "../packages/finance-app";
 import { AppRoot } from "../ui/AppRoot";
-import type { InMemorySqlExecutor } from "../packages/database/memory";
 
 export async function setupUiTest(createTestDb: () => InMemorySqlExecutor) {
   const db = createTestDb();
   const app = await createApp(db);
   const user = userEvent.setup();
-  render(<AppRoot app={app} />);
-  return { app, db, user };
+  const filePicker = createMemoryFilePicker();
+  render(<AppRoot app={app} filePicker={filePicker} />);
+  return { app, db, user, filePicker };
 }
 
 export async function loginViaUi(
