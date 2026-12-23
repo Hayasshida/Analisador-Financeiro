@@ -2,7 +2,7 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useTestDatabase } from "../test/test-db";
-import { loginViaUi, setupUiTest } from "../test/ui-helpers";
+import { loginAndWaitForShell, setupUiTest } from "../test/ui-helpers";
 
 const createTestDb = useTestDatabase();
 
@@ -16,8 +16,7 @@ describe("Pessoas e Categorias UI", () => {
       password: "senha-forte-123",
     });
 
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
 
     await user.click(
       screen.getByRole("button", { name: /^pessoas e categorias$/i }),
@@ -94,8 +93,7 @@ describe("Pessoas e Categorias UI", () => {
 
     // Persists across logout/login
     await user.click(screen.getByRole("button", { name: /^sair$/i }));
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
     await user.click(
       screen.getByRole("button", { name: /^pessoas e categorias$/i }),
     );
@@ -116,8 +114,7 @@ describe("Pessoas e Categorias UI", () => {
       password: "senha-forte-123",
     });
 
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
 
     await user.click(
       screen.getByRole("button", { name: /^pessoas e categorias$/i }),
@@ -222,8 +219,7 @@ describe("Pessoas e Categorias UI", () => {
       password: "senha-forte-123",
     });
 
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
     await app.people.create({ name: "João" });
     await app.categories.create({ name: "Viagem" });
 
@@ -314,8 +310,7 @@ describe("Pessoas e Categorias UI", () => {
       password: "senha-bruno",
     });
 
-    await loginViaUi(user, "ana", "senha-ana");
-    await screen.findByRole("heading", { name: /olá, ana costa/i });
+    await loginAndWaitForShell(user, "ana", "senha-ana");
     await app.people.create({ name: "Pessoa Secreta da Ana" });
     await app.categories.create({ name: "Categoria Secreta da Ana" });
     const anaLazer = (await app.categories.list()).find(
@@ -332,8 +327,7 @@ describe("Pessoas e Categorias UI", () => {
     expect(screen.getByText("Categoria Secreta da Ana")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^sair$/i }));
-    await loginViaUi(user, "bruno", "senha-bruno");
-    await screen.findByRole("heading", { name: /olá, bruno souza/i });
+    await loginAndWaitForShell(user, "bruno", "senha-bruno");
 
     await user.click(
       screen.getByRole("button", { name: /^pessoas e categorias$/i }),
@@ -367,8 +361,7 @@ describe("Pessoas e Categorias UI", () => {
       password: "senha-forte-123",
     });
 
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
     const account = await app.bankAccounts.create({
       name: "Conta Principal",
       accountType: "checking",
@@ -446,8 +439,7 @@ describe("Pessoas e Categorias UI", () => {
       password: "senha-forte-123",
     });
 
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
 
     const maria = await app.people.create({ name: "Maria" });
     const viagem = await app.categories.create({ name: "Viagem" });

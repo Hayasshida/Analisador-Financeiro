@@ -9,7 +9,7 @@ import {
   OFX_EMPTY_ENTRIES_BYTES,
 } from "../test/ofx-fixtures";
 import { useTestDatabase } from "../test/test-db";
-import { loginViaUi, setupUiTest } from "../test/ui-helpers";
+import { loginAndWaitForShell, setupUiTest } from "../test/ui-helpers";
 
 const createTestDb = useTestDatabase();
 
@@ -22,8 +22,7 @@ async function loginAndSeedBase(
     username: "ana",
     password: "senha-forte-123",
   });
-  await loginViaUi(user, "ana", "senha-forte-123");
-  await screen.findByRole("heading", { name: /olá, ana silva/i });
+  await loginAndWaitForShell(user, "ana", "senha-forte-123");
 
   const itau = await app.bankAccounts.create({
     name: "Conta Itaú",

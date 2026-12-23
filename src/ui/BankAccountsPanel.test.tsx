@@ -2,7 +2,7 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useTestDatabase } from "../test/test-db";
-import { loginViaUi, setupUiTest } from "../test/ui-helpers";
+import { loginAndWaitForShell, setupUiTest } from "../test/ui-helpers";
 
 const createTestDb = useTestDatabase();
 
@@ -16,8 +16,7 @@ describe("Contas Bancárias UI", () => {
       password: "senha-forte-123",
     });
 
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
 
     await user.click(
       screen.getByRole("button", { name: /^contas bancárias$/i }),
@@ -105,8 +104,7 @@ describe("Contas Bancárias UI", () => {
       password: "senha-forte-123",
     });
 
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
     await app.bankAccounts.create({
       name: "Conta Antiga",
       institution: "Banco A",
@@ -152,8 +150,7 @@ describe("Contas Bancárias UI", () => {
     expect(within(list).queryByText("Conta Antiga")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^sair$/i }));
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
     await user.click(
       screen.getByRole("button", { name: /^contas bancárias$/i }),
     );
@@ -171,8 +168,7 @@ describe("Contas Bancárias UI", () => {
       password: "senha-forte-123",
     });
 
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
     await app.bankAccounts.create({
       name: "Conta Corrente",
       institution: "Itaú",
@@ -283,8 +279,7 @@ describe("Contas Bancárias UI", () => {
       password: "senha-bruno",
     });
 
-    await loginViaUi(user, "ana", "senha-ana");
-    await screen.findByRole("heading", { name: /olá, ana costa/i });
+    await loginAndWaitForShell(user, "ana", "senha-ana");
     await app.bankAccounts.create({
       name: "Conta Secreta da Ana",
       institution: "Itaú",
@@ -306,8 +301,7 @@ describe("Contas Bancárias UI", () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^sair$/i }));
-    await loginViaUi(user, "bruno", "senha-bruno");
-    await screen.findByRole("heading", { name: /olá, bruno souza/i });
+    await loginAndWaitForShell(user, "bruno", "senha-bruno");
 
     await user.click(
       screen.getByRole("button", { name: /^contas bancárias$/i }),
@@ -335,8 +329,7 @@ describe("Contas Bancárias UI", () => {
       password: "senha-forte-123",
     });
 
-    await loginViaUi(user, "ana", "senha-forte-123");
-    await screen.findByRole("heading", { name: /olá, ana silva/i });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
     const account = await app.bankAccounts.create({
       name: "Conta com Histórico",
       accountType: "checking",
