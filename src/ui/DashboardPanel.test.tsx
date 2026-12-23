@@ -136,7 +136,7 @@ describe("Dashboard UI", () => {
     // Wait for KPIs to reflect 2026-03:
     // Total balance = checking (100k + 300k + 400k - 60k = 740k) + card (-50k - 25k - 15k = -90k) = 650k (R$ 6.500,00)
     // Income = R$ 4.000,00, Expenses = R$ 1.000,00, Net = R$ 3.000,00, Commitment = 100k / 500k = 20%
-    const kpiSection = screen.getByLabelText(
+    const kpiSection = await screen.findByLabelText(
       /indicadores financeiros do mês financeiro/i,
     );
     expect(await within(kpiSection).findByText("R$ 6.500,00")).toBeInTheDocument();
@@ -317,7 +317,7 @@ describe("Dashboard UI", () => {
     const dashMonth = await screen.findByLabelText(/^mês financeiro$/i);
     fireEvent.change(dashMonth, { target: { value: "2026-02" } });
 
-    const updatedCallout = screen.getByLabelText(
+    const updatedCallout = await screen.findByLabelText(
       /lançamentos pendentes de classificação/i,
     );
     expect(
@@ -388,7 +388,7 @@ describe("Dashboard UI", () => {
       target: { value: "2026-03" },
     });
 
-    const kpiSection = screen.getByLabelText(
+    const kpiSection = await screen.findByLabelText(
       /indicadores financeiros do mês financeiro/i,
     );
     expect(
@@ -412,11 +412,10 @@ describe("Dashboard UI", () => {
     fireEvent.change(await screen.findByLabelText(/^mês financeiro$/i), {
       target: { value: "2026-03" },
     });
-    expect(
-      await within(
-        screen.getByLabelText(/indicadores financeiros do mês financeiro/i),
-      ).findByText("25%"),
-    ).toBeInTheDocument();
+    const reloadedKpis = await screen.findByLabelText(
+      /indicadores financeiros do mês financeiro/i,
+    );
+    expect(await within(reloadedKpis).findByText("25%")).toBeInTheDocument();
 
     // Logout and login as Bruno -> zeroed Dashboard, no data from Ana
     await user.click(screen.getByRole("button", { name: /^sair$/i }));
@@ -425,7 +424,7 @@ describe("Dashboard UI", () => {
     fireEvent.change(screen.getByLabelText(/^mês financeiro$/i), {
       target: { value: "2026-03" },
     });
-    const brunoKpis = screen.getByLabelText(
+    const brunoKpis = await screen.findByLabelText(
       /indicadores financeiros do mês financeiro/i,
     );
     expect(
