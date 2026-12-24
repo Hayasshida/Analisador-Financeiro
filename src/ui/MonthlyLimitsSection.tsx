@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  getFinancialMonthWindow,
   getReferenceMonthForDate,
-  shiftReferenceMonth,
   type App,
   type Category,
   type MonthlyLimitProgress,
@@ -14,10 +12,14 @@ import {
   formatCentsForInput,
   parsePositiveBrlCents,
 } from "./brl";
-import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
+import { getTodayIsoDate, tryGetFinancialMonthWindow } from "./dates";
 import { getErrorMessage } from "./error-message";
+import { FinancialMonthNavigator } from "./FinancialMonthNavigator";
 import { MONTHLY_LIMIT_STATUS_LABELS } from "./goal-labels";
+import { GoalProgressBar } from "./GoalProgressBar";
 import { formatPercentPtBr } from "./percent";
+
+type PendingAction = "idle" | "saving-form" | "deleting";
 
 interface MonthlyLimitFormValues {
   readonly name: string;
@@ -64,9 +66,11 @@ export function MonthlyLimitsSection({
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null,
   );
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const isBusy = pendingAction !== "idle";
 
   const categoryNameById = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
@@ -77,16 +81,10 @@ export function MonthlyLimitsSection({
     [people],
   );
 
-  const activeWindow = useMemo(() => {
-    try {
-      return getFinancialMonthWindow(
-        referenceMonth,
-        user.financialMonthStartDay,
-      );
-    } catch {
-      return null;
-    }
-  }, [referenceMonth, user.financialMonthStartDay]);
+  const activeWindow = useMemo(
+    () => tryGetFinancialMonthWindow(referenceMonth, user.financialMonthStartDay),
+    [referenceMonth, user.financialMonthStartDay],
+  );
 
   const resetForm = useCallback(() => {
     setEditingGoalId(null);
@@ -124,13 +122,6 @@ export function MonthlyLimitsSection({
     };
   }, [app, activeWindow, reloadTick]);
 
-  function handleShiftMonth(delta: number) {
-    if (!activeWindow) {
-      return;
-    }
-    setReferenceMonth(shiftReferenceMonth(activeWindow.referenceMonth, delta));
-  }
-
   function startEditing(goal: MonthlyLimitProgress) {
     setEditingGoalId(goal.id);
     setFormValues({
@@ -150,10 +141,14 @@ export function MonthlyLimitsSection({
     setSuccessMessage(null);
   }
 
-  async function runMutation(action: () => Promise<void>, message: string) {
+  async function runMutation(
+    actionKind: Exclude<PendingAction, "idle">,
+    action: () => Promise<void>,
+    message: string,
+  ) {
     setErrorMessage(null);
     setSuccessMessage(null);
-    setBusy(true);
+    setPendingAction(actionKind);
     try {
       await action();
       setReloadTick((current) => current + 1);
@@ -161,7 +156,7 @@ export function MonthlyLimitsSection({
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
-      setBusy(false);
+      setPendingAction("idle");
     }
   }
 
@@ -187,6 +182,7 @@ export function MonthlyLimitsSection({
 
     const isEditing = editingGoalId !== null;
     await runMutation(
+      "saving-form",
       async () => {
         if (isEditing) {
           await app.goals.updateMonthlyLimit(editingGoalId, payload);
@@ -202,80 +198,47 @@ export function MonthlyLimitsSection({
   }
 
   async function handleConfirmDelete(goal: MonthlyLimitProgress) {
-    setConfirmingDeleteId(null);
-    await runMutation(async () => {
-      await app.goals.delete(goal.id);
-      if (editingGoalId === goal.id) {
-        resetForm();
-      }
-    }, "Meta excluída com sucesso.");
+    await runMutation(
+      "deleting",
+      async () => {
+        try {
+          await app.goals.delete(goal.id);
+          if (editingGoalId === goal.id) {
+            resetForm();
+          }
+        } finally {
+          setConfirmingDeleteId(null);
+        }
+      },
+      "Meta excluída com sucesso.",
+    );
   }
 
   return (
     <section className="panel" aria-labelledby="monthly-limits-heading">
-      <div className="panel-header panel-header--spread">
-        <div className="panel-header-title">
-          <h2 id="monthly-limits-heading">Limites de Gasto Mensal</h2>
-          <span className="count-pill">{limits.length}</span>
-        </div>
-
-        <div
-          className="month-nav"
-          role="group"
-          aria-label="Navegar Mês Financeiro dos Limites"
-        >
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => handleShiftMonth(-1)}
-            disabled={busy || !activeWindow}
-          >
-            Mês anterior
-          </button>
-          <div className="field field--inline">
-            <label htmlFor="goals-filter-month" className="sr-only">
-              Mês Financeiro
-            </label>
-            <input
-              id="goals-filter-month"
-              type="month"
-              value={referenceMonth}
-              onChange={(event) => {
-                if (event.target.value) {
-                  setReferenceMonth(event.target.value);
-                }
-              }}
-              disabled={busy}
-            />
+      <FinancialMonthNavigator
+        header={
+          <div className="panel-header-title">
+            <h2 id="monthly-limits-heading">Limites de Gasto Mensal</h2>
+            <span className="count-pill">{limits.length}</span>
           </div>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => handleShiftMonth(1)}
-            disabled={busy || !activeWindow}
-          >
-            Próximo mês
-          </button>
-        </div>
-      </div>
-
-      <p className="panel-description">
-        Defina limites de gasto para o <strong>Mês Financeiro</strong> — gerais
-        ou filtrados por <strong>Categoria</strong> e/ou <strong>Pessoa</strong>{" "}
-        — apurados automaticamente a partir dos seus <strong>Lançamentos</strong>.
-      </p>
-
-      {activeWindow && (
-        <p className="window-preview goals-window-preview">
-          <strong>Mês Financeiro</strong> ({activeWindow.referenceMonth}, início
-          dia {activeWindow.startDay}):{" "}
-          <strong>
-            {formatIsoDatePtBr(activeWindow.startDate)} até{" "}
-            {formatIsoDatePtBr(activeWindow.endDate)}
-          </strong>
-          .
-        </p>
-      )}
+        }
+        description={
+          <p className="panel-description">
+            Defina limites de gasto para o <strong>Mês Financeiro</strong> —
+            gerais ou filtrados por <strong>Categoria</strong> e/ou{" "}
+            <strong>Pessoa</strong> — apurados automaticamente a partir dos seus{" "}
+            <strong>Lançamentos</strong>.
+          </p>
+        }
+        referenceMonth={referenceMonth}
+        financialMonthStartDay={user.financialMonthStartDay}
+        onChangeReferenceMonth={setReferenceMonth}
+        disabled={isBusy}
+        navAriaLabel="Navegar Mês Financeiro dos Limites"
+        inputId="goals-filter-month"
+        previewClassName="goals-window-preview"
+      />
 
       <form className="settings-form" onSubmit={handleSubmit} noValidate>
         <div className="form-grid">
@@ -292,7 +255,7 @@ export function MonthlyLimitsSection({
                   name: event.target.value,
                 }))
               }
-              disabled={busy}
+              disabled={isBusy}
               required
             />
           </div>
@@ -311,7 +274,7 @@ export function MonthlyLimitsSection({
                   targetInput: event.target.value,
                 }))
               }
-              disabled={busy}
+              disabled={isBusy}
               required
             />
           </div>
@@ -329,7 +292,7 @@ export function MonthlyLimitsSection({
                   categoryId: event.target.value,
                 }))
               }
-              disabled={busy}
+              disabled={isBusy}
             >
               <option value="">Todas as Categorias</option>
               {categories.map((category) => (
@@ -351,7 +314,7 @@ export function MonthlyLimitsSection({
                   personId: event.target.value,
                 }))
               }
-              disabled={busy}
+              disabled={isBusy}
             >
               <option value="">Todas as Pessoas</option>
               {people.map((person) => (
@@ -376,8 +339,8 @@ export function MonthlyLimitsSection({
         )}
 
         <div className="form-actions">
-          <button type="submit" className="primary-button" disabled={busy}>
-            {busy
+          <button type="submit" className="primary-button" disabled={isBusy}>
+            {pendingAction === "saving-form"
               ? "Salvando..."
               : editingGoalId !== null
                 ? "Salvar alterações"
@@ -388,7 +351,7 @@ export function MonthlyLimitsSection({
               type="button"
               className="secondary-button"
               onClick={handleCancelEdit}
-              disabled={busy}
+              disabled={isBusy}
             >
               Cancelar edição
             </button>
@@ -419,7 +382,6 @@ export function MonthlyLimitsSection({
               const personName = goal.personId
                 ? (personNameById.get(goal.personId) ?? "Pessoa")
                 : null;
-              const barWidth = Math.min(100, Math.max(0, goal.utilizationPercent));
 
               return (
                 <li
@@ -441,7 +403,7 @@ export function MonthlyLimitsSection({
                         type="button"
                         className="secondary-button"
                         onClick={() => startEditing(goal)}
-                        disabled={busy}
+                        disabled={isBusy}
                       >
                         Editar
                       </button>
@@ -449,7 +411,7 @@ export function MonthlyLimitsSection({
                         type="button"
                         className="danger-button"
                         onClick={() => setConfirmingDeleteId(goal.id)}
-                        disabled={busy}
+                        disabled={isBusy}
                       >
                         Excluir
                       </button>
@@ -475,19 +437,11 @@ export function MonthlyLimitsSection({
                     )}
                   </div>
 
-                  <div
-                    className="goal-progress-track"
-                    role="progressbar"
-                    aria-label={`Progresso de ${goal.name}`}
-                    aria-valuenow={Math.round(goal.utilizationPercent)}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <div
-                      className={`goal-progress-bar goal-progress-bar--${goal.status}`}
-                      style={{ width: `${barWidth}%` }}
-                    />
-                  </div>
+                  <GoalProgressBar
+                    label={goal.name}
+                    percent={goal.utilizationPercent}
+                    tone={goal.status}
+                  />
 
                   <dl className="goal-metrics">
                     <div>
@@ -528,15 +482,17 @@ export function MonthlyLimitsSection({
                           type="button"
                           className="danger-button"
                           onClick={() => handleConfirmDelete(goal)}
-                          disabled={busy}
+                          disabled={isBusy}
                         >
-                          Confirmar exclusão
+                          {pendingAction === "deleting"
+                            ? "Excluindo..."
+                            : "Confirmar exclusão"}
                         </button>
                         <button
                           type="button"
                           className="secondary-button"
                           onClick={() => setConfirmingDeleteId(null)}
-                          disabled={busy}
+                          disabled={isBusy}
                         >
                           Cancelar
                         </button>

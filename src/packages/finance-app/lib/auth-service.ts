@@ -6,6 +6,7 @@ import {
   MIN_PASSWORD_LENGTH,
   verifyPassword,
 } from "./password";
+import { normalizePtBrText } from "./pt-br-text";
 import type { App, LoginInput, RegisterUserInput, User } from "./types";
 import { mapUserRow, type UserProfileRow } from "./user-row";
 
@@ -15,13 +16,13 @@ interface UserRow extends UserProfileRow {
 }
 
 function normalizeUsername(username: string): string {
-  return username.trim().toLowerCase();
+  return normalizePtBrText(username.trim());
 }
 
 function usernameAlreadyExistsError(): AppError {
   return new AppError(
     "USERNAME_ALREADY_EXISTS",
-    "Já existe um usuário cadastrado com este login.",
+    "Já existe um Usuário cadastrado com este login.",
   );
 }
 
@@ -64,7 +65,7 @@ export function createAuthService(db: SqlExecutor): AuthServiceWithSession {
         const password = input.password;
 
         if (!name) {
-          throw new AppError("VALIDATION_ERROR", "Informe o nome do usuário.");
+          throw new AppError("VALIDATION_ERROR", "Informe o nome do Usuário.");
         }
         if (!username) {
           throw new AppError("VALIDATION_ERROR", "Informe um login válido.");

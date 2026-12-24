@@ -43,6 +43,19 @@ export function isForeignKeyConstraintError(error: unknown): boolean {
   return /FOREIGN KEY constraint failed/i.test(message);
 }
 
+export interface TransactionSession {
+  executeRaw(
+    sql: string,
+    params?: readonly SqlParam[],
+  ): Promise<SqlExecuteResult>;
+  selectRaw<T = Record<string, unknown>>(
+    sql: string,
+    params?: readonly SqlParam[],
+  ): Promise<T[]>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+}
+
 export interface RawSqlOperations {
   executeRaw(
     sql: string,
@@ -52,13 +65,14 @@ export interface RawSqlOperations {
     sql: string,
     params?: readonly SqlParam[],
   ): Promise<T[]>;
+  beginTransaction?(): Promise<TransactionSession>;
 }
 
 /**
  * Wraps raw SQL operations in a single FIFO async queue so only one statement
  * or transaction runs at a time. This guarantees deterministic isolation for
- * concurrent callers and avoids interleaving queries onto other pooled
- * connections while a SQLite transaction is open.
+ * concurrent callers and, when `beginTransaction` is provided, pins the entire
+ * transaction onto a single backend connection.
  */
 export function createQueuedSqlExecutor(ops: RawSqlOperations): SqlExecutor {
   let queue: Promise<void> = Promise.resolve();
@@ -94,17 +108,36 @@ export function createQueuedSqlExecutor(ops: RawSqlOperations): SqlExecutor {
           }
         };
 
+        const session: TransactionSession = ops.beginTransaction
+          ? await ops.beginTransaction()
+          : await (async () => {
+              await ops.executeRaw("BEGIN IMMEDIATE");
+              return {
+                executeRaw: (sql, params) => ops.executeRaw(sql, params),
+                selectRaw: <R = Record<string, unknown>>(
+                  sql: string,
+                  params?: readonly SqlParam[],
+                ) => ops.selectRaw<R>(sql, params),
+                commit: async () => {
+                  await ops.executeRaw("COMMIT");
+                },
+                rollback: async () => {
+                  await ops.executeRaw("ROLLBACK");
+                },
+              };
+            })();
+
         const tx: SqlExecutor = {
           async execute(sql, params = []): Promise<SqlExecuteResult> {
             assertActive();
-            return ops.executeRaw(sql, params);
+            return session.executeRaw(sql, params);
           },
           async select<R = Record<string, unknown>>(
             sql: string,
             params: readonly SqlParam[] = [],
           ): Promise<R[]> {
             assertActive();
-            return ops.selectRaw<R>(sql, params);
+            return session.selectRaw<R>(sql, params);
           },
           async transaction<R>(
             nestedFn: (nestedTx: SqlExecutor) => Promise<R>,
@@ -114,14 +147,13 @@ export function createQueuedSqlExecutor(ops: RawSqlOperations): SqlExecutor {
           },
         };
 
-        await ops.executeRaw("BEGIN IMMEDIATE");
         try {
           const result = await fn(tx);
-          await ops.executeRaw("COMMIT");
+          await session.commit();
           return result;
         } catch (error) {
           try {
-            await ops.executeRaw("ROLLBACK");
+            await session.rollback();
           } catch {
             // Preserve the original error if rollback itself fails.
           }

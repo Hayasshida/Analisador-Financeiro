@@ -6,9 +6,7 @@ import {
   type FormEvent,
 } from "react";
 import {
-  getFinancialMonthWindow,
   getReferenceMonthForDate,
-  shiftReferenceMonth,
   type App,
   type BankAccount,
   type Category,
@@ -20,14 +18,12 @@ import {
   type User,
 } from "../packages/finance-app";
 import { formatBankAccountLabel } from "./bank-account-label";
-import {
-  formatCentsForInput,
-  parseOptionalNonNegativeBrlCents,
-} from "./brl";
-import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
+import { formatCentsForInput, parsePositiveBrlCents } from "./brl";
+import { getTodayIsoDate } from "./dates";
 import { EntryForm, type EntryFormValues } from "./EntryForm";
 import { EntryRowCard } from "./EntryRowCard";
 import { getErrorMessage } from "./error-message";
+import { FinancialMonthNavigator } from "./FinancialMonthNavigator";
 import {
   decodeTriStateFilter,
   UNASSIGNED_FILTER_VALUE,
@@ -54,6 +50,8 @@ interface EntryFilterState {
   readonly classification: EntryClassificationFilter;
   readonly search: string;
 }
+
+type PendingAction = "idle" | "saving-form" | "classifying" | "deleting";
 
 function createInitialFormValues(defaultBankAccountId: string): EntryFormValues {
   return {
@@ -98,9 +96,11 @@ export function EntriesPanel({
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null,
   );
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const isBusy = pendingAction !== "idle";
 
   const [filters, setFilters] = useState<EntryFilterState>(() => ({
     referenceMonth:
@@ -147,20 +147,6 @@ export function EntriesPanel({
     );
     return archivedCurrent ? [archivedCurrent, ...activeAccounts] : activeAccounts;
   }, [accounts, activeAccounts, editingEntry]);
-
-  const activeWindow = useMemo(() => {
-    if (!filters.referenceMonth) {
-      return null;
-    }
-    try {
-      return getFinancialMonthWindow(
-        filters.referenceMonth,
-        user.financialMonthStartDay,
-      );
-    } catch {
-      return null;
-    }
-  }, [filters.referenceMonth, user.financialMonthStartDay]);
 
   const resetForm = useCallback((accountId: string) => {
     setEditingEntry(null);
@@ -214,6 +200,7 @@ export function EntriesPanel({
     let active = true;
     setLoadError(null);
     void reloadTick;
+    void user.financialMonthStartDay;
 
     app.entries
       .list(buildListFilter(filters))
@@ -233,7 +220,7 @@ export function EntriesPanel({
     return () => {
       active = false;
     };
-  }, [app, filters, reloadTick]);
+  }, [app, filters, reloadTick, user.financialMonthStartDay]);
 
   function handleFormChange(patch: Partial<EntryFormValues>) {
     setFormValues((current) => ({ ...current, ...patch }));
@@ -241,16 +228,6 @@ export function EntriesPanel({
 
   function handleFilterChange(patch: Partial<EntryFilterState>) {
     setFilters((current) => ({ ...current, ...patch }));
-  }
-
-  function handleShiftMonth(delta: number) {
-    if (!activeWindow) {
-      return;
-    }
-    setFilters((current) => ({
-      ...current,
-      referenceMonth: shiftReferenceMonth(activeWindow.referenceMonth, delta),
-    }));
   }
 
   function handleClearFilters() {
@@ -293,12 +270,13 @@ export function EntriesPanel({
   }
 
   async function runEntryMutation(
+    actionKind: Exclude<PendingAction, "idle">,
     action: () => Promise<void>,
     message: string,
   ) {
     setErrorMessage(null);
     setSuccessMessage(null);
-    setBusy(true);
+    setPendingAction(actionKind);
     try {
       await action();
       setReloadTick((current) => current + 1);
@@ -306,7 +284,7 @@ export function EntriesPanel({
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
-      setBusy(false);
+      setPendingAction("idle");
     }
   }
 
@@ -315,10 +293,8 @@ export function EntriesPanel({
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    const parsedAmount = parseOptionalNonNegativeBrlCents(
-      formValues.amountInput,
-    );
-    if (!parsedAmount.ok || parsedAmount.value === null || parsedAmount.value <= 0) {
+    const amountCents = parsePositiveBrlCents(formValues.amountInput);
+    if (amountCents === null) {
       setErrorMessage(
         "Informe um valor válido maior que R$ 0,00 (ex.: 120,50).",
       );
@@ -326,9 +302,7 @@ export function EntriesPanel({
     }
 
     const signedAmountCents =
-      formValues.direction === "expense"
-        ? -parsedAmount.value
-        : parsedAmount.value;
+      formValues.direction === "expense" ? -amountCents : amountCents;
 
     const payload = {
       bankAccountId: formValues.bankAccountId,
@@ -341,6 +315,7 @@ export function EntriesPanel({
 
     const isEditing = editingEntry !== null;
     await runEntryMutation(
+      "saving-form",
       async () => {
         const saved = isEditing
           ? await app.entries.update(editingEntry.id, payload)
@@ -365,27 +340,35 @@ export function EntriesPanel({
   }
 
   async function handleQuickClassify(entry: Entry, patch: ClassifyEntryInput) {
-    await runEntryMutation(async () => {
-      const updated = await app.entries.classify(entry.id, patch);
-      if (editingEntry?.id === entry.id) {
-        setEditingEntry(updated);
-        setFormValues((current) => ({
-          ...current,
-          personId: updated.personId ?? "",
-          categoryId: updated.categoryId ?? "",
-        }));
-      }
-    }, "Classificação atualizada com sucesso.");
+    await runEntryMutation(
+      "classifying",
+      async () => {
+        const updated = await app.entries.classify(entry.id, patch);
+        if (editingEntry?.id === entry.id) {
+          setEditingEntry(updated);
+          setFormValues((current) => ({
+            ...current,
+            personId: updated.personId ?? "",
+            categoryId: updated.categoryId ?? "",
+          }));
+        }
+      },
+      "Classificação atualizada com sucesso.",
+    );
   }
 
   async function handleConfirmDelete(entry: Entry) {
     setConfirmingDeleteId(null);
-    await runEntryMutation(async () => {
-      await app.entries.delete(entry.id);
-      if (editingEntry?.id === entry.id) {
-        resetForm(defaultBankAccountId);
-      }
-    }, "Lançamento excluído definitivamente.");
+    await runEntryMutation(
+      "deleting",
+      async () => {
+        await app.entries.delete(entry.id);
+        if (editingEntry?.id === entry.id) {
+          resetForm(defaultBankAccountId);
+        }
+      },
+      "Lançamento excluído definitivamente.",
+    );
   }
 
   return (
@@ -398,7 +381,8 @@ export function EntriesPanel({
         hasActiveAccounts={activeAccounts.length > 0}
         people={people}
         categories={categories}
-        saving={busy}
+        busy={isBusy}
+        submitting={pendingAction === "saving-form"}
         errorMessage={errorMessage}
         successMessage={successMessage}
         onChange={handleFormChange}
@@ -407,67 +391,30 @@ export function EntriesPanel({
       />
 
       <section className="panel" aria-labelledby="entries-list-heading">
-        <div className="panel-header panel-header--spread">
-          <div className="panel-header-title">
-            <h2 id="entries-list-heading">Lançamentos do período</h2>
-            <span className="count-pill">{entries.length}</span>
-          </div>
-
-          <div
-            className="month-nav"
-            role="group"
-            aria-label="Navegar Mês Financeiro"
-          >
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => handleShiftMonth(-1)}
-              disabled={busy || !activeWindow}
-            >
-              Mês anterior
-            </button>
-            <div className="field field--inline">
-              <label htmlFor="entries-filter-month" className="sr-only">
-                Mês Financeiro
-              </label>
-              <input
-                id="entries-filter-month"
-                type="month"
-                value={filters.referenceMonth}
-                onChange={(event) =>
-                  handleFilterChange({ referenceMonth: event.target.value })
-                }
-                disabled={busy}
-              />
+        <FinancialMonthNavigator
+          header={
+            <div className="panel-header-title">
+              <h2 id="entries-list-heading">Lançamentos do período</h2>
+              <span className="count-pill">{entries.length}</span>
             </div>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => handleShiftMonth(1)}
-              disabled={busy || !activeWindow}
-            >
-              Próximo mês
-            </button>
-          </div>
-        </div>
-
-        {activeWindow ? (
-          <p className="window-preview">
-            <strong>Mês Financeiro</strong> ({activeWindow.referenceMonth},
-            início dia {activeWindow.startDay}):{" "}
-            <strong>
-              {formatIsoDatePtBr(activeWindow.startDate)} até{" "}
-              {formatIsoDatePtBr(activeWindow.endDate)}
-            </strong>
-            .
-          </p>
-        ) : (
-          <p className="window-preview">
-            Exibindo <strong>Lançamentos</strong> de todos os{" "}
-            <strong>Meses Financeiros</strong>. Selecione um mês ou clique em{" "}
-            <strong>Limpar filtros</strong> para voltar ao mês atual.
-          </p>
-        )}
+          }
+          referenceMonth={filters.referenceMonth}
+          financialMonthStartDay={user.financialMonthStartDay}
+          onChangeReferenceMonth={(referenceMonth) =>
+            handleFilterChange({ referenceMonth })
+          }
+          allowEmpty
+          disabled={isBusy}
+          navAriaLabel="Navegar Mês Financeiro"
+          inputId="entries-filter-month"
+          emptyPreview={
+            <>
+              Exibindo <strong>Lançamentos</strong> de todos os{" "}
+              <strong>Meses Financeiros</strong>. Selecione um mês ou clique
+              em <strong>Limpar filtros</strong> para voltar ao mês atual.
+            </>
+          }
+        />
 
         <div className="entries-filters">
           <div className="form-grid">
@@ -603,7 +550,7 @@ export function EntriesPanel({
                   }
                   people={people}
                   categories={categories}
-                  busy={busy}
+                  busy={isBusy}
                   isConfirmingDelete={confirmingDeleteId === entry.id}
                   onQuickClassify={handleQuickClassify}
                   onEdit={startEditing}

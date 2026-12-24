@@ -68,7 +68,7 @@ function UserProfileForm({ app, user, onUserUpdated }: UserAreaPanelProps) {
       setIncomeInput(formatCentsForInput(updated.expectedMonthlyIncomeCents));
       setStartDayInput(String(updated.financialMonthStartDay));
       onUserUpdated(updated);
-      setSuccessMessage("Dados do usuário atualizados com sucesso.");
+      setSuccessMessage("Dados do Usuário atualizados com sucesso.");
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {

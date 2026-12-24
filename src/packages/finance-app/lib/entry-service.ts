@@ -16,7 +16,7 @@ import {
   assertValidIsoDate,
   getFinancialMonthWindow,
 } from "./financial-month";
-import { normalizePtBrText } from "./named-entity-service";
+import { normalizePtBrText } from "./pt-br-text";
 import type {
   App,
   ClassifyEntryInput,

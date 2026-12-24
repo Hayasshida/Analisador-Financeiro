@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useTestDatabase } from "../test/test-db";
 import { loginAndWaitForShell, setupUiTest } from "../test/ui-helpers";
@@ -87,7 +87,7 @@ describe("Pessoas e Categorias UI", () => {
     );
 
     expect(
-      within(peopleList).getByText("Carlos Eduardo"),
+      await within(peopleList).findByText("Carlos Eduardo"),
     ).toBeInTheDocument();
     expect(within(peopleList).queryByText("Carlos")).not.toBeInTheDocument();
 
@@ -166,7 +166,7 @@ describe("Pessoas e Categorias UI", () => {
     expect(
       await within(categoriesSection).findByRole("status"),
     ).toHaveTextContent(/categoria cadastrada/i);
-    expect(within(categoriesList).getByText("Pets")).toBeInTheDocument();
+    expect(await within(categoriesList).findByText("Pets")).toBeInTheDocument();
 
     // Edit seeded "Lazer" -> "Entretenimento"
     const lazerItem = within(categoriesList).getByText("Lazer").closest("li")!;
@@ -186,7 +186,7 @@ describe("Pessoas e Categorias UI", () => {
       await within(categoriesSection).findByRole("status"),
     ).toHaveTextContent(/categoria atualizada/i);
     expect(
-      within(categoriesList).getByText("Entretenimento"),
+      await within(categoriesList).findByText("Entretenimento"),
     ).toBeInTheDocument();
     expect(within(categoriesList).queryByText("Lazer")).not.toBeInTheDocument();
 
@@ -264,7 +264,7 @@ describe("Pessoas e Categorias UI", () => {
       /pessoa excluída/i,
     );
     expect(
-      within(peopleSection).getByText(/nenhuma pessoa cadastrada/i),
+      await within(peopleSection).findByText(/nenhuma pessoa cadastrada/i),
     ).toBeInTheDocument();
 
     // Categoria: request delete -> inspect impact -> confirm
@@ -291,9 +291,11 @@ describe("Pessoas e Categorias UI", () => {
     expect(
       await within(categoriesSection).findByRole("status"),
     ).toHaveTextContent(/categoria excluída/i);
-    expect(
-      within(categoriesList).queryByText("Viagem"),
-    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(categoriesList).queryByText("Viagem"),
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("isolates Pessoas and Categorias between two local Usuários in the UI", async () => {
@@ -502,5 +504,75 @@ describe("Pessoas e Categorias UI", () => {
     expect(
       preservedGoals.every((g) => g.personId === null && g.categoryId === null),
     ).toBe(true);
+  });
+
+  it("clears the previous delete impact confirmation when requesting delete for another item, even if the next impact lookup fails", async () => {
+    const { app, user } = await setupUiTest(createTestDb);
+
+    await app.auth.register({
+      name: "Ana Silva",
+      username: "ana",
+      password: "senha-forte-123",
+    });
+
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
+    await app.people.create({ name: "Maria" });
+    await app.people.create({ name: "João" });
+    const pedro = await app.people.create({ name: "Pedro" });
+
+    await user.click(
+      screen.getByRole("button", { name: /^pessoas e categorias$/i }),
+    );
+
+    const peopleSection = await screen.findByRole("region", {
+      name: /^pessoas$/i,
+    });
+    const peopleList = await within(peopleSection).findByRole("list", {
+      name: /lista de pessoas/i,
+    });
+
+    const mariaCard = within(peopleList).getByText("Maria").closest("li")!;
+    const joaoCard = within(peopleList).getByText("João").closest("li")!;
+    const pedroCard = within(peopleList).getByText("Pedro").closest("li")!;
+
+    // Open delete impact confirmation for item A (Maria)
+    await user.click(
+      within(mariaCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      await within(mariaCard).findByRole("button", {
+        name: /confirmar exclusão/i,
+      }),
+    ).toBeInTheDocument();
+
+    // Request delete for item B (João) -> item A confirmation is cleared and item B opens
+    await user.click(
+      within(joaoCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      await within(joaoCard).findByRole("button", {
+        name: /confirmar exclusão/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(mariaCard).queryByRole("button", { name: /confirmar exclusão/i }),
+    ).not.toBeInTheDocument();
+
+    // Remove item C (Pedro) in storage so getDeleteImpact(pedro.id) fails with NOT_FOUND
+    await app.people.delete(pedro.id);
+
+    // Request delete for item C (Pedro) -> item B confirmation disappears and is not left stale
+    await user.click(
+      within(pedroCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(await within(peopleSection).findByRole("alert")).toHaveTextContent(
+      /pessoa não encontrada/i,
+    );
+    expect(
+      within(joaoCard).queryByRole("button", { name: /confirmar exclusão/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(pedroCard).queryByRole("button", { name: /confirmar exclusão/i }),
+    ).not.toBeInTheDocument();
   });
 });
