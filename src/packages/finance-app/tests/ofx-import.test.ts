@@ -274,53 +274,53 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
     ]);
   });
 
-  it("imports unsigned and explicitly negative PAYMENT, POS, and ATM OFX transactions as negative outflows", async () => {
+  it("imports unsigned ATM and POS OFX Lançamentos as positive inflows while keeping explicitly negative ATM and POS as outflows", async () => {
     const { app, account } = await createAuthenticatedFixture();
 
     const ofxBytes = encodeUtf8(`<?xml version="1.0" encoding="UTF-8"?>
 <OFX>
   <BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
     <STMTTRN>
-      <TRNTYPE>PAYMENT</TRNTYPE>
+      <TRNTYPE>ATM</TRNTYPE>
       <DTPOSTED>20260310</DTPOSTED>
-      <TRNAMT>120.50</TRNAMT>
-      <FITID>unsigned-payment</FITID>
-      <MEMO>Pagamento Boleto Energia</MEMO>
+      <TRNAMT>200.00</TRNAMT>
+      <FITID>unsigned-atm-deposit</FITID>
+      <MEMO>Depósito Caixa Eletrônico</MEMO>
     </STMTTRN>
     <STMTTRN>
-      <TRNTYPE>POS</TRNTYPE>
+      <TRNTYPE>ATM</TRNTYPE>
       <DTPOSTED>20260311</DTPOSTED>
-      <TRNAMT>45.90</TRNAMT>
-      <FITID>unsigned-pos</FITID>
-      <MEMO>Compra Débito Padaria</MEMO>
+      <TRNAMT>-150.00</TRNAMT>
+      <FITID>negative-atm-withdrawal</FITID>
+      <MEMO>Saque Banco 24h</MEMO>
     </STMTTRN>
     <STMTTRN>
       <TRNTYPE>ATM</TRNTYPE>
       <DTPOSTED>20260312</DTPOSTED>
-      <TRNAMT>200.00</TRNAMT>
-      <FITID>unsigned-atm</FITID>
-      <MEMO>Saque Caixa Eletrônico</MEMO>
+      <TRNAMT>+50.00</TRNAMT>
+      <FITID>positive-atm-deposit</FITID>
+      <MEMO>Depósito Confirmado ATM</MEMO>
     </STMTTRN>
     <STMTTRN>
-      <TRNTYPE>PAYMENT</TRNTYPE>
+      <TRNTYPE>POS</TRNTYPE>
       <DTPOSTED>20260313</DTPOSTED>
-      <TRNAMT>-89.90</TRNAMT>
-      <FITID>signed-payment</FITID>
-      <MEMO>Pagamento Internet</MEMO>
+      <TRNAMT>45.90</TRNAMT>
+      <FITID>unsigned-pos-refund</FITID>
+      <MEMO>Estorno Compra Débito Padaria</MEMO>
     </STMTTRN>
     <STMTTRN>
       <TRNTYPE>POS</TRNTYPE>
       <DTPOSTED>20260314</DTPOSTED>
       <TRNAMT>-32.40</TRNAMT>
-      <FITID>signed-pos</FITID>
+      <FITID>negative-pos-purchase</FITID>
       <MEMO>Compra Débito Farmácia</MEMO>
     </STMTTRN>
     <STMTTRN>
-      <TRNTYPE>ATM</TRNTYPE>
+      <TRNTYPE>POS</TRNTYPE>
       <DTPOSTED>20260315</DTPOSTED>
-      <TRNAMT>-150.00</TRNAMT>
-      <FITID>signed-atm</FITID>
-      <MEMO>Saque Banco 24h</MEMO>
+      <TRNAMT>+12.30</TRNAMT>
+      <FITID>positive-pos-refund</FITID>
+      <MEMO>Estorno Parcial POS</MEMO>
     </STMTTRN>
   </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1>
 </OFX>`);
@@ -336,12 +336,12 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         amountCents: item.amountCents,
       })),
     ).toEqual([
-      { fitId: "unsigned-payment", amountCents: -12_050 },
-      { fitId: "unsigned-pos", amountCents: -4_590 },
-      { fitId: "unsigned-atm", amountCents: -20_000 },
-      { fitId: "signed-payment", amountCents: -8_990 },
-      { fitId: "signed-pos", amountCents: -3_240 },
-      { fitId: "signed-atm", amountCents: -15_000 },
+      { fitId: "unsigned-atm-deposit", amountCents: 20_000 },
+      { fitId: "negative-atm-withdrawal", amountCents: -15_000 },
+      { fitId: "positive-atm-deposit", amountCents: 5_000 },
+      { fitId: "unsigned-pos-refund", amountCents: 4_590 },
+      { fitId: "negative-pos-purchase", amountCents: -3_240 },
+      { fitId: "positive-pos-refund", amountCents: 1_230 },
     ]);
 
     const confirmed = await app.ofxImport.confirm({
@@ -355,12 +355,326 @@ describe("Importação OFX: parsing, deduplicação e gravação", () => {
         amountCents: entry.amountCents,
       })),
     ).toEqual([
-      { importKey: "fitid:unsigned-payment", amountCents: -12_050 },
-      { importKey: "fitid:unsigned-pos", amountCents: -4_590 },
-      { importKey: "fitid:unsigned-atm", amountCents: -20_000 },
-      { importKey: "fitid:signed-payment", amountCents: -8_990 },
-      { importKey: "fitid:signed-pos", amountCents: -3_240 },
-      { importKey: "fitid:signed-atm", amountCents: -15_000 },
+      { importKey: "fitid:unsigned-atm-deposit", amountCents: 20_000 },
+      { importKey: "fitid:negative-atm-withdrawal", amountCents: -15_000 },
+      { importKey: "fitid:positive-atm-deposit", amountCents: 5_000 },
+      { importKey: "fitid:unsigned-pos-refund", amountCents: 4_590 },
+      { importKey: "fitid:negative-pos-purchase", amountCents: -3_240 },
+      { importKey: "fitid:positive-pos-refund", amountCents: 1_230 },
+    ]);
+  });
+
+  it("imports unsigned PAYMENT OFX Lançamentos as positive inflows in credit card statements (<CCSTMTRS>), as negative outflows in bank statements (<STMTRS>), and preserves explicit signs", async () => {
+    const { app, account } = await createAuthenticatedFixture();
+    const creditCardAccount = await app.bankAccounts.create({
+      name: "Cartão Nubank",
+      institution: "Nubank",
+      accountType: "credit_card",
+      initialBalanceCents: 0,
+    });
+
+    const creditCardOfxBytes = encodeUtf8(`<?xml version="1.0" encoding="UTF-8"?>
+<OFX>
+  <CREDITCARDMSGSRSV1>
+    <CCSTMTTRNRS>
+      <CCSTMTRS>
+        <BANKTRANLIST>
+          <STMTTRN>
+            <TRNTYPE>PAYMENT</TRNTYPE>
+            <DTPOSTED>20260310</DTPOSTED>
+            <TRNAMT>1250.00</TRNAMT>
+            <FITID>cc-unsigned-payment</FITID>
+            <MEMO>Pagamento de Fatura</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>PAYMENT</TRNTYPE>
+            <DTPOSTED>20260311</DTPOSTED>
+            <TRNAMT>-89.90</TRNAMT>
+            <FITID>cc-negative-payment</FITID>
+            <MEMO>Estorno Pagamento Fatura</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>PAYMENT</TRNTYPE>
+            <DTPOSTED>20260312</DTPOSTED>
+            <TRNAMT>+500.00</TRNAMT>
+            <FITID>cc-positive-payment</FITID>
+            <MEMO>Pagamento Parcial Fatura</MEMO>
+          </STMTTRN>
+        </BANKTRANLIST>
+      </CCSTMTRS>
+    </CCSTMTTRNRS>
+  </CREDITCARDMSGSRSV1>
+</OFX>`);
+
+    const ccPreview = await app.ofxImport.preview({
+      bankAccountId: creditCardAccount.id,
+      bytes: creditCardOfxBytes,
+    });
+    expect(
+      ccPreview.newItems.map((item) => ({
+        fitId: item.fitId,
+        amountCents: item.amountCents,
+      })),
+    ).toEqual([
+      { fitId: "cc-unsigned-payment", amountCents: 125_000 },
+      { fitId: "cc-negative-payment", amountCents: -8_990 },
+      { fitId: "cc-positive-payment", amountCents: 50_000 },
+    ]);
+
+    const ccConfirmed = await app.ofxImport.confirm({
+      bankAccountId: creditCardAccount.id,
+      bytes: creditCardOfxBytes,
+    });
+    expect(
+      ccConfirmed.importedEntries.map((entry) => ({
+        importKey: entry.importKey,
+        amountCents: entry.amountCents,
+      })),
+    ).toEqual([
+      { importKey: "fitid:cc-unsigned-payment", amountCents: 125_000 },
+      { importKey: "fitid:cc-negative-payment", amountCents: -8_990 },
+      { importKey: "fitid:cc-positive-payment", amountCents: 50_000 },
+    ]);
+
+    const bankOfxBytes = encodeUtf8(`<?xml version="1.0" encoding="UTF-8"?>
+<OFX>
+  <BANKMSGSRSV1>
+    <STMTTRNRS>
+      <STMTRS>
+        <BANKTRANLIST>
+          <STMTTRN>
+            <TRNTYPE>PAYMENT</TRNTYPE>
+            <DTPOSTED>20260313</DTPOSTED>
+            <TRNAMT>120.50</TRNAMT>
+            <FITID>bank-unsigned-payment</FITID>
+            <MEMO>Pagamento Boleto Energia</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>PAYMENT</TRNTYPE>
+            <DTPOSTED>20260314</DTPOSTED>
+            <TRNAMT>-89.90</TRNAMT>
+            <FITID>bank-negative-payment</FITID>
+            <MEMO>Pagamento Internet</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>PAYMENT</TRNTYPE>
+            <DTPOSTED>20260315</DTPOSTED>
+            <TRNAMT>+75.00</TRNAMT>
+            <FITID>bank-positive-payment</FITID>
+            <MEMO>Devolução Pagamento Boleto</MEMO>
+          </STMTTRN>
+        </BANKTRANLIST>
+      </STMTRS>
+    </STMTTRNRS>
+  </BANKMSGSRSV1>
+</OFX>`);
+
+    const bankPreview = await app.ofxImport.preview({
+      bankAccountId: account.id,
+      bytes: bankOfxBytes,
+    });
+    expect(
+      bankPreview.newItems.map((item) => ({
+        fitId: item.fitId,
+        amountCents: item.amountCents,
+      })),
+    ).toEqual([
+      { fitId: "bank-unsigned-payment", amountCents: -12_050 },
+      { fitId: "bank-negative-payment", amountCents: -8_990 },
+      { fitId: "bank-positive-payment", amountCents: 7_500 },
+    ]);
+
+    const bankConfirmed = await app.ofxImport.confirm({
+      bankAccountId: account.id,
+      bytes: bankOfxBytes,
+    });
+    expect(
+      bankConfirmed.importedEntries.map((entry) => ({
+        importKey: entry.importKey,
+        amountCents: entry.amountCents,
+      })),
+    ).toEqual([
+      { importKey: "fitid:bank-unsigned-payment", amountCents: -12_050 },
+      { importKey: "fitid:bank-negative-payment", amountCents: -8_990 },
+      { importKey: "fitid:bank-positive-payment", amountCents: 7_500 },
+    ]);
+
+    // Multi-statement OFX document resolves PAYMENT sign per statement block
+    const combinedOfxBytes = encodeUtf8(`<?xml version="1.0" encoding="UTF-8"?>
+<OFX>
+  <BANKMSGSRSV1>
+    <STMTTRNRS>
+      <STMTRS>
+        <BANKTRANLIST>
+          <STMTTRN>
+            <TRNTYPE>PAYMENT</TRNTYPE>
+            <DTPOSTED>20260316</DTPOSTED>
+            <TRNAMT>100.00</TRNAMT>
+            <FITID>mixed-bank-payment</FITID>
+            <MEMO>Pagamento Conta Água</MEMO>
+          </STMTTRN>
+        </BANKTRANLIST>
+      </STMTRS>
+    </STMTTRNRS>
+  </BANKMSGSRSV1>
+  <CREDITCARDMSGSRSV1>
+    <CCSTMTTRNRS>
+      <CCSTMTRS>
+        <BANKTRANLIST>
+          <STMTTRN>
+            <TRNTYPE>PAYMENT</TRNTYPE>
+            <DTPOSTED>20260317</DTPOSTED>
+            <TRNAMT>300.00</TRNAMT>
+            <FITID>mixed-cc-payment</FITID>
+            <MEMO>Pagamento Fatura Cartão</MEMO>
+          </STMTTRN>
+        </BANKTRANLIST>
+      </CCSTMTRS>
+    </CCSTMTTRNRS>
+  </CREDITCARDMSGSRSV1>
+</OFX>`);
+
+    const combinedPreview = await app.ofxImport.preview({
+      bankAccountId: account.id,
+      bytes: combinedOfxBytes,
+    });
+    expect(
+      combinedPreview.newItems.map((item) => ({
+        fitId: item.fitId,
+        amountCents: item.amountCents,
+      })),
+    ).toEqual([
+      { fitId: "mixed-bank-payment", amountCents: -10_000 },
+      { fitId: "mixed-cc-payment", amountCents: 30_000 },
+    ]);
+  });
+
+  it("keeps strictly debit OFX Lançamentos without explicit sign as negative outflows while honoring explicit positive signs", async () => {
+    const { app, account } = await createAuthenticatedFixture();
+
+    const strictDebitsOfxBytes = encodeUtf8(`<?xml version="1.0" encoding="UTF-8"?>
+<OFX>
+  <BANKMSGSRSV1>
+    <STMTTRNRS>
+      <STMTRS>
+        <BANKTRANLIST>
+          <STMTTRN>
+            <TRNTYPE>DEBIT</TRNTYPE>
+            <DTPOSTED>20260301</DTPOSTED>
+            <TRNAMT>10.00</TRNAMT>
+            <FITID>strict-debit</FITID>
+            <MEMO>Débito Avulso</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>DIRECTDEBIT</TRNTYPE>
+            <DTPOSTED>20260302</DTPOSTED>
+            <TRNAMT>20.00</TRNAMT>
+            <FITID>strict-directdebit</FITID>
+            <MEMO>Débito Automático</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>FEE</TRNTYPE>
+            <DTPOSTED>20260303</DTPOSTED>
+            <TRNAMT>30.00</TRNAMT>
+            <FITID>strict-fee</FITID>
+            <MEMO>Tarifa Mensal</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>SRVCHG</TRNTYPE>
+            <DTPOSTED>20260304</DTPOSTED>
+            <TRNAMT>40.00</TRNAMT>
+            <FITID>strict-srvchg</FITID>
+            <MEMO>Taxa de Serviço</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>CHECK</TRNTYPE>
+            <DTPOSTED>20260305</DTPOSTED>
+            <TRNAMT>50.00</TRNAMT>
+            <FITID>strict-check</FITID>
+            <MEMO>Cheque Compensado</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>CASH</TRNTYPE>
+            <DTPOSTED>20260306</DTPOSTED>
+            <TRNAMT>60.00</TRNAMT>
+            <FITID>strict-cash</FITID>
+            <MEMO>Retirada em Espécie</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>REPEATPMT</TRNTYPE>
+            <DTPOSTED>20260307</DTPOSTED>
+            <TRNAMT>70.00</TRNAMT>
+            <FITID>strict-repeatpmt</FITID>
+            <MEMO>Assinatura Recorrente</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>FEE</TRNTYPE>
+            <DTPOSTED>20260308</DTPOSTED>
+            <TRNAMT>+15.00</TRNAMT>
+            <FITID>explicit-positive-fee</FITID>
+            <MEMO>Estorno de Tarifa</MEMO>
+          </STMTTRN>
+        </BANKTRANLIST>
+      </STMTRS>
+    </STMTTRNRS>
+  </BANKMSGSRSV1>
+  <CREDITCARDMSGSRSV1>
+    <CCSTMTTRNRS>
+      <CCSTMTRS>
+        <BANKTRANLIST>
+          <STMTTRN>
+            <TRNTYPE>DEBIT</TRNTYPE>
+            <DTPOSTED>20260309</DTPOSTED>
+            <TRNAMT>80.00</TRNAMT>
+            <FITID>cc-strict-debit</FITID>
+            <MEMO>Compra Cartão Sem Sinal</MEMO>
+          </STMTTRN>
+        </BANKTRANLIST>
+      </CCSTMTRS>
+    </CCSTMTTRNRS>
+  </CREDITCARDMSGSRSV1>
+</OFX>`);
+
+    const preview = await app.ofxImport.preview({
+      bankAccountId: account.id,
+      bytes: strictDebitsOfxBytes,
+    });
+    expect(
+      preview.newItems.map((item) => ({
+        fitId: item.fitId,
+        amountCents: item.amountCents,
+      })),
+    ).toEqual([
+      { fitId: "strict-debit", amountCents: -1_000 },
+      { fitId: "strict-directdebit", amountCents: -2_000 },
+      { fitId: "strict-fee", amountCents: -3_000 },
+      { fitId: "strict-srvchg", amountCents: -4_000 },
+      { fitId: "strict-check", amountCents: -5_000 },
+      { fitId: "strict-cash", amountCents: -6_000 },
+      { fitId: "strict-repeatpmt", amountCents: -7_000 },
+      { fitId: "explicit-positive-fee", amountCents: 1_500 },
+      { fitId: "cc-strict-debit", amountCents: -8_000 },
+    ]);
+
+    const confirmed = await app.ofxImport.confirm({
+      bankAccountId: account.id,
+      bytes: strictDebitsOfxBytes,
+    });
+    expect(
+      confirmed.importedEntries.map((entry) => ({
+        importKey: entry.importKey,
+        amountCents: entry.amountCents,
+      })),
+    ).toEqual([
+      { importKey: "fitid:strict-debit", amountCents: -1_000 },
+      { importKey: "fitid:strict-directdebit", amountCents: -2_000 },
+      { importKey: "fitid:strict-fee", amountCents: -3_000 },
+      { importKey: "fitid:strict-srvchg", amountCents: -4_000 },
+      { importKey: "fitid:strict-check", amountCents: -5_000 },
+      { importKey: "fitid:strict-cash", amountCents: -6_000 },
+      { importKey: "fitid:strict-repeatpmt", amountCents: -7_000 },
+      { importKey: "fitid:explicit-positive-fee", amountCents: 1_500 },
+      { importKey: "fitid:cc-strict-debit", amountCents: -8_000 },
     ]);
   });
 

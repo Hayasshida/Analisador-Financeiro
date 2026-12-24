@@ -26,10 +26,36 @@ const UNSIGNED_DEBIT_TRNTYPES = new Set([
   "CHECK",
   "CASH",
   "REPEATPMT",
-  "PAYMENT",
-  "POS",
-  "ATM",
 ]);
+
+interface TextRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+function findCreditCardStatementRanges(ofxBody: string): readonly TextRange[] {
+  const searchable = ofxBody.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, (match) =>
+    " ".repeat(match.length),
+  );
+  const ranges: TextRange[] = [];
+  const pattern = /<(CCSTMTRS|CREDITCARDMSGSRSV1)\b[^>]*>[\s\S]*?<\/\1>/gi;
+  let match = pattern.exec(searchable);
+  while (match !== null) {
+    ranges.push({
+      start: match.index,
+      end: match.index + match[0].length,
+    });
+    match = pattern.exec(searchable);
+  }
+  return ranges;
+}
+
+function isInsideAnyRange(
+  index: number,
+  ranges: readonly TextRange[],
+): boolean {
+  return ranges.some((range) => index >= range.start && index < range.end);
+}
 
 function isUtf8Label(value: string): boolean {
   return value === "UTF-8" || value === "UTF8" || value === "65001";
@@ -292,7 +318,11 @@ function splitUnsignedDecimalParts(unsignedRaw: string): {
   return null;
 }
 
-function parseOfxAmountCents(raw: string, trnType: string | null): number {
+function parseOfxAmountCents(
+  raw: string,
+  trnType: string | null,
+  isCreditCardStatement: boolean,
+): number {
   const trimmed = raw.trim();
   const signMatch = /^([+-]?)(.+)$/.exec(trimmed);
   if (!signMatch) {
@@ -331,12 +361,17 @@ function parseOfxAmountCents(raw: string, trnType: string | null): number {
     );
   }
 
+  const normalizedTrnType = trnType?.toUpperCase() ?? null;
   let sign: 1 | -1;
   if (explicitSign === "-") {
     sign = -1;
   } else if (explicitSign === "+") {
     sign = 1;
-  } else if (trnType && UNSIGNED_DEBIT_TRNTYPES.has(trnType.toUpperCase())) {
+  } else if (
+    normalizedTrnType !== null &&
+    (UNSIGNED_DEBIT_TRNTYPES.has(normalizedTrnType) ||
+      (normalizedTrnType === "PAYMENT" && !isCreditCardStatement))
+  ) {
     sign = -1;
   } else {
     sign = 1;
@@ -430,6 +465,7 @@ export async function parseOfxDocument(
     );
   }
 
+  const creditCardStatementRanges = findCreditCardStatementRanges(ofxBody);
   const entries: ParsedOfxEntry[] = [];
   const blockPattern = /<STMTTRN\b[^>]*>([\s\S]*?)<\/STMTTRN>/gi;
   let match = blockPattern.exec(ofxBody);
@@ -453,7 +489,15 @@ export async function parseOfxDocument(
 
     const trnType = extractLeafTagValue(block, "TRNTYPE");
     const occurredOn = parseOfxDate(dtPosted);
-    const amountCents = parseOfxAmountCents(trnAmt, trnType);
+    const isCreditCardStatement = isInsideAnyRange(
+      match.index,
+      creditCardStatementRanges,
+    );
+    const amountCents = parseOfxAmountCents(
+      trnAmt,
+      trnType,
+      isCreditCardStatement,
+    );
     const fitId = extractLeafTagValue(block, "FITID");
     const name = extractLeafTagValue(block, "NAME");
     const memo = extractLeafTagValue(block, "MEMO");

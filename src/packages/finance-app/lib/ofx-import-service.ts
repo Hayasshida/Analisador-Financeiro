@@ -1,9 +1,9 @@
 import type { SqlExecutor } from "../../database";
 import {
   assertBankAccountForUser,
-  assertOptionalLinkedEntityForUser,
   findEntryByIdForUser,
 } from "./entry-helpers";
+import { assertOptionalLinkedEntityForUser } from "./linked-entity-helpers";
 import { parseOfxDocument } from "./ofx-parser";
 import type {
   App,
