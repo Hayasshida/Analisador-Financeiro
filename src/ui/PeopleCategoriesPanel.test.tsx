@@ -575,4 +575,82 @@ describe("Pessoas e Categorias UI", () => {
       within(pedroCard).queryByRole("button", { name: /confirmar exclusão/i }),
     ).not.toBeInTheDocument();
   });
+
+  it("clears delete impact confirmation in finally when deleting a Pessoa or Categoria fails", async () => {
+    const { app, user } = await setupUiTest(createTestDb);
+
+    await app.auth.register({
+      name: "Ana Silva",
+      username: "ana",
+      password: "senha-forte-123",
+    });
+
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
+    const maria = await app.people.create({ name: "Maria" });
+    const viagem = await app.categories.create({ name: "Viagem" });
+
+    await user.click(
+      screen.getByRole("button", { name: /^pessoas e categorias$/i }),
+    );
+
+    // 1) Pessoa delete failure closes stale impact confirmation
+    const peopleSection = await screen.findByRole("region", {
+      name: /^pessoas$/i,
+    });
+    const mariaCard = (
+      await within(peopleSection).findByText("Maria")
+    ).closest("li")!;
+
+    await user.click(
+      within(mariaCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      await within(mariaCard).findByText(/0 lançamentos e 0 metas/i),
+    ).toBeInTheDocument();
+
+    await app.people.delete(maria.id);
+
+    await user.click(
+      within(mariaCard).getByRole("button", { name: /confirmar exclusão/i }),
+    );
+    expect(await within(peopleSection).findByRole("alert")).toHaveTextContent(
+      /pessoa não encontrada/i,
+    );
+    expect(
+      within(mariaCard).queryByRole("button", { name: /confirmar exclusão/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(mariaCard).queryByText(/0 lançamentos e 0 metas/i),
+    ).not.toBeInTheDocument();
+
+    // 2) Categoria delete failure closes stale impact confirmation
+    const categoriesSection = screen.getByRole("region", {
+      name: /^categorias$/i,
+    });
+    const viagemCard = (
+      await within(categoriesSection).findByText("Viagem")
+    ).closest("li")!;
+
+    await user.click(
+      within(viagemCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      await within(viagemCard).findByText(/0 lançamentos e 0 metas/i),
+    ).toBeInTheDocument();
+
+    await app.categories.delete(viagem.id);
+
+    await user.click(
+      within(viagemCard).getByRole("button", { name: /confirmar exclusão/i }),
+    );
+    expect(
+      await within(categoriesSection).findByRole("alert"),
+    ).toHaveTextContent(/categoria não encontrada/i);
+    expect(
+      within(viagemCard).queryByRole("button", { name: /confirmar exclusão/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(viagemCard).queryByText(/0 lançamentos e 0 metas/i),
+    ).not.toBeInTheDocument();
+  });
 });

@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
-import {
-  getFinancialMonthWindow,
-  type App,
-  type User,
-} from "../packages/finance-app";
+import type { App, User } from "../packages/finance-app";
 import { formatCentsForInput, parseOptionalNonNegativeBrlCents } from "./brl";
-import { formatIsoDatePtBr, getCurrentReferenceMonth } from "./dates";
+import {
+  formatIsoDatePtBr,
+  getCurrentReferenceMonth,
+  tryGetFinancialMonthWindow,
+} from "./dates";
 import { getErrorMessage } from "./error-message";
 
 interface UserAreaPanelProps {
@@ -34,13 +34,10 @@ function UserProfileForm({ app, user, onUserUpdated }: UserAreaPanelProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const parsedPreviewDay = parseIntegerInput(startDayInput);
-  const previewWindow =
-    Number.isInteger(parsedPreviewDay) &&
-    parsedPreviewDay >= 1 &&
-    parsedPreviewDay <= 28
-      ? getFinancialMonthWindow(getCurrentReferenceMonth(), parsedPreviewDay)
-      : null;
+  const previewWindow = tryGetFinancialMonthWindow(
+    getCurrentReferenceMonth(),
+    parseIntegerInput(startDayInput),
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
