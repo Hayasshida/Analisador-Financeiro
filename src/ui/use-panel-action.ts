@@ -1,9 +1,9 @@
 import { useCallback, useState } from "react";
 import { getErrorMessage } from "./error-message";
 
-interface RunPanelActionOptions {
+interface RunPanelActionOptions<TResult = void> {
   readonly successMessage?: string;
-  readonly onSuccess?: () => void;
+  readonly onSuccess?: (result: TResult) => void;
   readonly onFinally?: () => void;
 }
 
@@ -18,17 +18,17 @@ export function usePanelAction<TAction extends string>() {
   }, []);
 
   const runAction = useCallback(
-    async (
+    async <TResult = void>(
       actionKind: TAction,
-      action: () => Promise<void>,
-      options?: RunPanelActionOptions,
+      action: () => Promise<TResult>,
+      options?: RunPanelActionOptions<TResult>,
     ): Promise<void> => {
       setErrorMessage(null);
       setSuccessMessage(null);
       setPendingAction(actionKind);
       try {
-        await action();
-        options?.onSuccess?.();
+        const result = await action();
+        options?.onSuccess?.(result);
         if (options?.successMessage !== undefined) {
           setSuccessMessage(options.successMessage);
         }

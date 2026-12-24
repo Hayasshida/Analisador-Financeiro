@@ -19,7 +19,7 @@ interface UserPasswordRow {
   password_salt: string;
 }
 
-function assertValidExpectedMonthlyIncomeCents(value: number | null): void {
+export function assertValidExpectedMonthlyIncomeCents(value: number | null): void {
   if (value === null) {
     return;
   }

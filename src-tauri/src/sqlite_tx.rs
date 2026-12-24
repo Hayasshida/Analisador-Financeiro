@@ -30,7 +30,7 @@ impl TxOwner {
 }
 
 struct PinnedTransaction {
-    owner: Option<TxOwner>,
+    owner: TxOwner,
     conn: PoolConnection<Sqlite>,
 }
 
@@ -42,15 +42,9 @@ struct CleanupEpochs {
 }
 
 impl CleanupEpochs {
-    fn snapshot(&self, owner: Option<&TxOwner>) -> (u64, u64, u64) {
-        let webview_epoch = owner
-            .and_then(|o| self.by_webview.get(&o.webview_label))
-            .copied()
-            .unwrap_or(0);
-        let window_epoch = owner
-            .and_then(|o| self.by_window.get(&o.window_label))
-            .copied()
-            .unwrap_or(0);
+    fn snapshot(&self, owner: &TxOwner) -> (u64, u64, u64) {
+        let webview_epoch = self.by_webview.get(&owner.webview_label).copied().unwrap_or(0);
+        let window_epoch = self.by_window.get(&owner.window_label).copied().unwrap_or(0);
         (self.global, webview_epoch, window_epoch)
     }
 }
@@ -192,16 +186,24 @@ async fn rollback_and_release(mut conn: PoolConnection<Sqlite>) {
     }
 }
 
-async fn begin_transaction_internal(
+#[cfg(test)]
+pub async fn begin_transaction(
     pool: &Pool<Sqlite>,
     tx_state: &SqliteTxState,
-    owner: Option<TxOwner>,
+) -> Result<u64, String> {
+    begin_transaction_for_owner(pool, tx_state, TxOwner::new("test-window", "test-webview")).await
+}
+
+pub async fn begin_transaction_for_owner(
+    pool: &Pool<Sqlite>,
+    tx_state: &SqliteTxState,
+    owner: TxOwner,
 ) -> Result<u64, String> {
     let start_epoch = tx_state
         .epochs
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .snapshot(owner.as_ref());
+        .snapshot(&owner);
 
     let mut conn = pool.acquire().await.map_err(|err| err.to_string())?;
     (&mut *conn)
@@ -218,7 +220,7 @@ async fn begin_transaction_internal(
         .epochs
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .snapshot(owner.as_ref());
+        .snapshot(&owner);
     if current_epoch != start_epoch {
         drop(connections);
         rollback_and_release(conn).await;
@@ -228,22 +230,6 @@ async fn begin_transaction_internal(
     let tx_id = tx_state.next_id.fetch_add(1, Ordering::Relaxed);
     connections.insert(tx_id, PinnedTransaction { owner, conn });
     Ok(tx_id)
-}
-
-#[cfg(test)]
-pub async fn begin_transaction(
-    pool: &Pool<Sqlite>,
-    tx_state: &SqliteTxState,
-) -> Result<u64, String> {
-    begin_transaction_internal(pool, tx_state, None).await
-}
-
-pub async fn begin_transaction_for_owner(
-    pool: &Pool<Sqlite>,
-    tx_state: &SqliteTxState,
-    owner: TxOwner,
-) -> Result<u64, String> {
-    begin_transaction_internal(pool, tx_state, Some(owner)).await
 }
 
 pub async fn execute_in_transaction(
@@ -383,12 +369,7 @@ pub async fn rollback_transactions_for_webview(
         move |epochs| {
             *epochs.by_webview.entry(label).or_insert(0) += 1;
         },
-        |pinned| {
-            pinned
-                .owner
-                .as_ref()
-                .is_some_and(|owner| owner.webview_label == webview_label)
-        },
+        |pinned| pinned.owner.webview_label == webview_label,
     )
     .await
 }
@@ -403,12 +384,7 @@ pub async fn rollback_transactions_for_window(
         move |epochs| {
             *epochs.by_window.entry(label).or_insert(0) += 1;
         },
-        |pinned| {
-            pinned
-                .owner
-                .as_ref()
-                .is_some_and(|owner| owner.window_label == window_label)
-        },
+        |pinned| pinned.owner.window_label == window_label,
     )
     .await
 }
@@ -1039,6 +1015,50 @@ mod tests {
 
             main_pool.close().await;
             secondary_pool.close().await;
+        });
+    }
+
+    #[test]
+    fn binds_and_queries_byte_arrays_as_real_sqlite_blob() {
+        tauri::async_runtime::block_on(async {
+            let tmp = TempDbFile::new("blob-binding");
+            let pool = tmp.pool(2).await;
+            let state = SqliteTxState::new();
+
+            pool.execute("CREATE TABLE blob_samples (id INTEGER PRIMARY KEY AUTOINCREMENT, payload BLOB NOT NULL)")
+                .await
+                .unwrap();
+
+            let tx_id = begin_transaction(&pool, &state).await.unwrap();
+            execute_in_transaction(
+                &state,
+                tx_id,
+                "INSERT INTO blob_samples (payload) VALUES ($1)".to_string(),
+                vec![json!([0, 127, 255])],
+            )
+            .await
+            .unwrap();
+            commit_transaction(&state, tx_id).await.unwrap();
+
+            // Verify storage class via SQLite typeof() and hex(), and verify binary equality binding on SELECT.
+            let select_tx = begin_transaction(&pool, &state).await.unwrap();
+            let rows = select_in_transaction(
+                &state,
+                select_tx,
+                "SELECT typeof(payload) AS col_type, hex(payload) AS col_hex, payload FROM blob_samples WHERE payload = $1"
+                    .to_string(),
+                vec![json!([0, 127, 255])],
+            )
+            .await
+            .unwrap();
+            commit_transaction(&state, select_tx).await.unwrap();
+
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].get("col_type"), Some(&json!("blob")));
+            assert_eq!(rows[0].get("col_hex"), Some(&json!("007FFF")));
+            assert_eq!(rows[0].get("payload"), Some(&json!([0, 127, 255])));
+
+            pool.close().await;
         });
     }
 }

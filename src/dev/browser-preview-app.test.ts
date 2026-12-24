@@ -721,4 +721,38 @@ describe("browser preview app (dev memory mode)", () => {
       message: "É necessário fazer login para acessar este recurso.",
     });
   });
+
+  it("validates referenceMonth in entries.list before filtering even when the Usuário has zero Lançamentos", async () => {
+    const app = createBrowserPreviewApp();
+
+    // User with existing entries rejects empty and malformed referenceMonth
+    for (const invalidMonth of ["", "   ", "invalido", "2026-13", "2026-00"]) {
+      await expect(
+        app.entries.list({ referenceMonth: invalidMonth }),
+      ).rejects.toMatchObject({
+        code: "VALIDATION_ERROR",
+        message: "Mês de referência inválido. Use o formato AAAA-MM.",
+      });
+    }
+
+    // Fresh user with 0 entries still validates referenceMonth identically to entry-service
+    await app.auth.register({
+      name: "Carla Dias",
+      username: "carla",
+      password: "senha-carla",
+    });
+    await app.auth.login({ username: "carla", password: "senha-carla" });
+
+    expect(await app.entries.list()).toEqual([]);
+    expect(await app.entries.list({ referenceMonth: undefined })).toEqual([]);
+
+    for (const invalidMonth of ["", "   ", "invalido", "2026-13"]) {
+      await expect(
+        app.entries.list({ referenceMonth: invalidMonth }),
+      ).rejects.toMatchObject({
+        code: "VALIDATION_ERROR",
+        message: "Mês de referência inválido. Use o formato AAAA-MM.",
+      });
+    }
+  });
 });

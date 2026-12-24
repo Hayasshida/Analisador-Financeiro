@@ -19,7 +19,7 @@ Judgement-call standards for `/code-review`. Mechanical rules live in `tsconfig.
 ## UI state & async reloads
 
 - Drive filtered lists from a single cancellation-safe `useEffect` (guarded by an `active` flag and a `reloadTick` counter) rather than setting list state directly inside mutation handlers with closed-over filter values.
-- Route destructive confirmations and panel mutations through `ConfirmDeleteBar` and `usePanelAction`, clearing delete-confirmation state inside `finally` (never before the async delete starts and never only on the success path) so `"Excluindo..."` stays visible while pending and stale confirmations cannot linger on error.
+- Route destructive confirmations through `ConfirmDeleteBar` and CRUD/settings panel mutations through `usePanelAction` (placing post-success state updates inside `onSuccess`), clearing delete-confirmation state inside `finally` (never before the async delete starts and never only on the success path) so `"Excluindo..."` stays visible while pending and stale confirmations cannot linger on error.
 - Sync or reset any open edit form whenever an inline action or delete modifies the item currently being edited.
 - Render full-list loading placeholders only before the first load completes (`!hasLoaded`), keeping the list mounted while filters change.
 - Place shared pure UI helpers in dedicated modules (`src/ui/brl.ts`, `src/ui/dates.ts`, `src/ui/percent.ts`) rather than exporting them from a sibling `.tsx` component.
