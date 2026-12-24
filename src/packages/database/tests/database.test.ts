@@ -554,6 +554,8 @@ describe("Tauri SQLite executor atomic transactions", () => {
   });
 
   function setupMockTauriIpc(options?: {
+    onExecute?: (txId: number, query: string, values: unknown) => void;
+    onSelect?: (txId: number, query: string, values: unknown) => void;
     onCommit?: (txId: number) => void;
     onRollback?: (txId: number) => void;
   }): RecordedIpcCall[] {
@@ -575,8 +577,18 @@ describe("Tauri SQLite executor atomic transactions", () => {
         case "sql_tx_begin":
           return nextTxId++;
         case "sql_tx_execute":
+          options?.onExecute?.(
+            args.txId as number,
+            args.query as string,
+            args.values,
+          );
           return { rowsAffected: 1, lastInsertId: 42 };
         case "sql_tx_select":
+          options?.onSelect?.(
+            args.txId as number,
+            args.query as string,
+            args.values,
+          );
           return [{ id: "row-1", active: 1 }];
         case "sql_tx_commit":
           options?.onCommit?.(args.txId as number);
@@ -725,6 +737,141 @@ describe("Tauri SQLite executor atomic transactions", () => {
       "sql_tx_begin:new",
       "sql_tx_execute:2",
       "sql_tx_commit:2",
+    ]);
+  });
+
+  it("routes standalone Uint8Array queries through the binary-safe Rust binding path with identical normalized params and keeps non-binary queries on plugin-sql", async () => {
+    const calls = setupMockTauriIpc();
+    const db = await createTauriSqlExecutor("sqlite:test.db");
+
+    const binaryExecuteSql =
+      "INSERT INTO blobs (flag, payload, label, empty) VALUES ($1, $2, $3, $4)";
+    const binaryExecuteParams = [
+      true,
+      new Uint8Array([0, 127, 255]),
+      "ok",
+      null,
+    ] as const;
+    const binarySelectSql =
+      "SELECT id FROM blobs WHERE flag = $1 AND payload = $2";
+    const binarySelectParams = [false, new Uint8Array([1, 2, 3])] as const;
+
+    // Non-binary standalone queries continue using plugin:sql|execute and plugin:sql|select.
+    await db.execute(
+      "INSERT INTO flags (active, label) VALUES ($1, $2)",
+      [true, "plain"],
+    );
+    await db.select("SELECT id FROM flags WHERE active = $1", [false]);
+
+    // Standalone binary queries route through the Rust sql_tx_* path so SQLite binds BLOB (not JSON TEXT).
+    const standaloneInsert = await db.execute(
+      binaryExecuteSql,
+      binaryExecuteParams,
+    );
+    expect(standaloneInsert).toEqual({ rowsAffected: 1, lastInsertId: 42 });
+
+    const standaloneRows = await db.select<{ id: string; active: number }>(
+      binarySelectSql,
+      binarySelectParams,
+    );
+    expect(standaloneRows).toEqual([{ id: "row-1", active: 1 }]);
+
+    // Transactional binary queries use the exact same Rust command & normalized payload.
+    await db.transaction(async (tx) => {
+      await tx.execute(binaryExecuteSql, binaryExecuteParams);
+      await tx.select(binarySelectSql, binarySelectParams);
+    });
+
+    // Non-binary standalone calls used plugin-sql with boolean normalization.
+    const plainPluginExecute = calls.find(
+      (call) =>
+        call.cmd === "plugin:sql|execute" &&
+        call.args.query === "INSERT INTO flags (active, label) VALUES ($1, $2)",
+    );
+    const plainPluginSelect = calls.find(
+      (call) =>
+        call.cmd === "plugin:sql|select" &&
+        call.args.query === "SELECT id FROM flags WHERE active = $1",
+    );
+    expect(plainPluginExecute?.args.values).toEqual([1, "plain"]);
+    expect(plainPluginSelect?.args.values).toEqual([0]);
+
+    // Binary queries NEVER hit plugin:sql|execute or plugin:sql|select.
+    expect(
+      calls.filter(
+        (call) =>
+          (call.cmd === "plugin:sql|execute" ||
+            call.cmd === "plugin:sql|select") &&
+          (call.args.query === binaryExecuteSql ||
+            call.args.query === binarySelectSql),
+      ),
+    ).toEqual([]);
+
+    // Standalone and transactional binary queries emit identical sql_tx_* calls and normalized values.
+    const txCalls = calls.filter((call) => call.cmd.startsWith("sql_tx_"));
+    expect(txCalls).toEqual([
+      { cmd: "sql_tx_begin", args: { db: "sqlite:test.db" } },
+      {
+        cmd: "sql_tx_execute",
+        args: {
+          txId: 1,
+          query: binaryExecuteSql,
+          values: [1, [0, 127, 255], "ok", null],
+        },
+      },
+      { cmd: "sql_tx_commit", args: { txId: 1 } },
+      { cmd: "sql_tx_begin", args: { db: "sqlite:test.db" } },
+      {
+        cmd: "sql_tx_select",
+        args: {
+          txId: 2,
+          query: binarySelectSql,
+          values: [0, [1, 2, 3]],
+        },
+      },
+      { cmd: "sql_tx_commit", args: { txId: 2 } },
+      { cmd: "sql_tx_begin", args: { db: "sqlite:test.db" } },
+      {
+        cmd: "sql_tx_execute",
+        args: {
+          txId: 3,
+          query: binaryExecuteSql,
+          values: [1, [0, 127, 255], "ok", null],
+        },
+      },
+      {
+        cmd: "sql_tx_select",
+        args: {
+          txId: 3,
+          query: binarySelectSql,
+          values: [0, [1, 2, 3]],
+        },
+      },
+      { cmd: "sql_tx_commit", args: { txId: 3 } },
+    ]);
+  });
+
+  it("rolls back the pinned Rust session when a standalone Uint8Array query fails", async () => {
+    const calls = setupMockTauriIpc({
+      onExecute: () => {
+        throw "error returned from database: (code: 2067) UNIQUE constraint failed: blobs.payload";
+      },
+    });
+    const db = await createTauriSqlExecutor("sqlite:test.db");
+
+    await expect(
+      db.execute("INSERT INTO blobs (payload) VALUES ($1)", [
+        new Uint8Array([9, 8, 7]),
+      ]),
+    ).rejects.toContain("UNIQUE constraint failed: blobs.payload");
+
+    const txCommands = calls
+      .filter((call) => call.cmd.startsWith("sql_tx_"))
+      .map((call) => call.cmd);
+    expect(txCommands).toEqual([
+      "sql_tx_begin",
+      "sql_tx_execute",
+      "sql_tx_rollback",
     ]);
   });
 });

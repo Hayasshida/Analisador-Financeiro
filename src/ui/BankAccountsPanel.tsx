@@ -10,12 +10,12 @@ import {
   formatCentsForInput,
   parseOptionalSignedBrlCents,
 } from "./brl";
-import { getErrorMessage } from "./error-message";
+import { ConfirmDeleteBar } from "./ConfirmDeleteBar";
+import { usePanelAction } from "./use-panel-action";
 
 type AccountView = "active" | "archived";
 
-type PendingAction =
-  | "idle"
+type BankAccountAction =
   | "saving-form"
   | "archiving"
   | "reactivating"
@@ -293,30 +293,15 @@ function BankAccountCard({
       </div>
 
       {isConfirmingDelete && (
-        <div className="confirm-delete-bar">
-          <span>
-            Excluir definitivamente <strong>{account.name}</strong>? Esta ação
-            não pode ser desfeita.
-          </span>
-          <div className="bank-account-actions">
-            <button
-              type="button"
-              className="danger-button"
-              onClick={() => onConfirmDelete(account)}
-              disabled={disabled}
-            >
-              {deleting ? "Excluindo..." : "Confirmar exclusão"}
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={onCancelDelete}
-              disabled={disabled}
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
+        <ConfirmDeleteBar
+          disabled={disabled}
+          deleting={deleting}
+          onConfirm={() => onConfirmDelete(account)}
+          onCancel={onCancelDelete}
+        >
+          Excluir definitivamente <strong>{account.name}</strong>? Esta ação não
+          pode ser desfeita.
+        </ConfirmDeleteBar>
       )}
     </li>
   );
@@ -336,11 +321,15 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null,
   );
-  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  const isBusy = pendingAction !== "idle";
+  const {
+    pendingAction,
+    isBusy,
+    errorMessage,
+    successMessage,
+    setErrorMessage,
+    clearFeedback,
+    runAction,
+  } = usePanelAction<BankAccountAction>();
 
   const resetForm = useCallback(() => {
     setEditingId(null);
@@ -355,9 +344,8 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
     setHasLoaded(false);
     resetForm();
     setConfirmingDeleteId(null);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-  }, [app, resetForm]);
+    clearFeedback();
+  }, [app, resetForm, clearFeedback]);
 
   useEffect(() => {
     let active = true;
@@ -405,41 +393,17 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
       initialBalanceInput: formatCentsForInput(account.initialBalanceCents),
     });
     setConfirmingDeleteId(null);
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
   }
 
   function handleCancelEdit() {
     resetForm();
-    setErrorMessage(null);
-    setSuccessMessage(null);
-  }
-
-  async function runAccountMutation(
-    actionKind: Exclude<PendingAction, "idle">,
-    action: () => Promise<void>,
-    message: string,
-    onSuccess?: () => void,
-  ) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setPendingAction(actionKind);
-    try {
-      await action();
-      setReloadTick((current) => current + 1);
-      onSuccess?.();
-      setSuccessMessage(message);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setPendingAction("idle");
-    }
+    clearFeedback();
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
 
     const parsedBalance = parseOptionalSignedBrlCents(
       formValues.initialBalanceInput,
@@ -459,7 +423,7 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
     };
 
     const isEditing = editingId !== null;
-    await runAccountMutation(
+    await runAction(
       "saving-form",
       async () => {
         if (isEditing) {
@@ -468,65 +432,76 @@ export function BankAccountsPanel({ app }: BankAccountsPanelProps) {
           await app.bankAccounts.create(payload);
         }
       },
-      isEditing
-        ? "Conta Bancária atualizada com sucesso."
-        : "Conta Bancária cadastrada com sucesso.",
-      () => {
-        resetForm();
-        if (!isEditing) {
-          setView("active");
-        }
+      {
+        successMessage: isEditing
+          ? "Conta Bancária atualizada com sucesso."
+          : "Conta Bancária cadastrada com sucesso.",
+        onSuccess: () => {
+          setReloadTick((current) => current + 1);
+          resetForm();
+          if (!isEditing) {
+            setView("active");
+          }
+        },
       },
     );
   }
 
   async function handleArchive(account: BankAccount) {
     setConfirmingDeleteId(null);
-    await runAccountMutation(
+    await runAction(
       "archiving",
       async () => {
         await app.bankAccounts.archive(account.id);
       },
-      "Conta Bancária arquivada com sucesso.",
-      () => {
-        if (editingId === account.id) {
-          resetForm();
-        }
+      {
+        successMessage: "Conta Bancária arquivada com sucesso.",
+        onSuccess: () => {
+          setReloadTick((current) => current + 1);
+          if (editingId === account.id) {
+            resetForm();
+          }
+        },
       },
     );
   }
 
   async function handleReactivate(account: BankAccount) {
     setConfirmingDeleteId(null);
-    await runAccountMutation(
+    await runAction(
       "reactivating",
       async () => {
         await app.bankAccounts.reactivate(account.id);
       },
-      "Conta Bancária reativada com sucesso.",
-      () => {
-        if (editingId === account.id) {
-          resetForm();
-        }
+      {
+        successMessage: "Conta Bancária reativada com sucesso.",
+        onSuccess: () => {
+          setReloadTick((current) => current + 1);
+          if (editingId === account.id) {
+            resetForm();
+          }
+        },
       },
     );
   }
 
   async function handleConfirmDelete(account: BankAccount) {
-    await runAccountMutation(
+    await runAction(
       "deleting",
       async () => {
-        try {
-          await app.bankAccounts.delete(account.id);
-        } finally {
-          setConfirmingDeleteId(null);
-        }
+        await app.bankAccounts.delete(account.id);
       },
-      "Conta Bancária excluída definitivamente.",
-      () => {
-        if (editingId === account.id) {
-          resetForm();
-        }
+      {
+        successMessage: "Conta Bancária excluída definitivamente.",
+        onSuccess: () => {
+          setReloadTick((current) => current + 1);
+          if (editingId === account.id) {
+            resetForm();
+          }
+        },
+        onFinally: () => {
+          setConfirmingDeleteId(null);
+        },
       },
     );
   }

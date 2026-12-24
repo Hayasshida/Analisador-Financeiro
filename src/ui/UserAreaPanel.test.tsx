@@ -97,14 +97,18 @@ describe("Área do Usuário UI", () => {
     );
 
     const startDayInput = screen.getByLabelText(/dia de início do mês financeiro/i);
+    expect(screen.getByText(/exemplo de/i)).toBeInTheDocument();
+
     await user.clear(startDayInput);
     await user.type(startDayInput, "29");
+    expect(screen.queryByText(/exemplo de/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /salvar alterações/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/entre 1 e 28/i);
 
     await user.clear(startDayInput);
     await user.type(startDayInput, "10");
+    expect(screen.getByText(/exemplo de/i)).toBeInTheDocument();
     await user.type(screen.getByLabelText(/renda mensal esperada/i), "abc");
     await user.click(screen.getByRole("button", { name: /salvar alterações/i }));
 

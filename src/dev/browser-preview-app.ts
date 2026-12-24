@@ -1,7 +1,6 @@
 import {
   AppError,
   getFinancialMonthWindow,
-  getReferenceMonthForDate,
   shiftReferenceMonth,
   type App,
   type BankAccount,
@@ -14,57 +13,49 @@ import {
   type SavingsGoal,
   type User,
 } from "../packages/finance-app";
-import { getTodayIsoDate } from "../ui/dates";
+import {
+  ARCHIVED_ENTRY_ACCOUNT_MESSAGE,
+  assertValidExpectedMonthlyIncomeCents,
+  assertValidFinancialMonthStartDay,
+  compareByNamePtBr,
+  DEFAULT_CATEGORIES,
+  MIN_PASSWORD_LENGTH,
+  normalizePtBrText,
+  roundPercentOneDecimal,
+  validateBankAccountFields,
+  validateContributionFields,
+  validateEntryFields,
+  validateMonthlyLimitFields,
+  validateSavingsGoalFields,
+} from "../packages/finance-app/domain-rules";
+import {
+  createBrowserPreviewSeed,
+  type PreviewAccountRecord,
+  type PreviewUserRecord,
+} from "./browser-preview-seed";
 
-function roundPercentOneDecimal(numerator: number, denominator: number): number {
-  return Math.round((numerator / denominator) * 1000) / 10;
+function compareDatedRecordsDesc<
+  T extends { readonly createdAt: string; readonly id: string },
+>(getDate: (item: T) => string): (a: T, b: T) => number {
+  return (a, b) => {
+    const byDate = getDate(b).localeCompare(getDate(a));
+    if (byDate !== 0) {
+      return byDate;
+    }
+    const byCreatedAt = b.createdAt.localeCompare(a.createdAt);
+    if (byCreatedAt !== 0) {
+      return byCreatedAt;
+    }
+    return b.id.localeCompare(a.id);
+  };
 }
 
-function normalizePtBr(value: string): string {
-  return value.normalize("NFC").toLocaleLowerCase("pt-BR");
-}
-
-function compareByNamePtBr(
-  a: { readonly name: string; readonly createdAt: string; readonly id: string },
-  b: { readonly name: string; readonly createdAt: string; readonly id: string },
-): number {
-  const byName = a.name.localeCompare(b.name, "pt-BR");
-  if (byName !== 0) {
-    return byName;
-  }
-  const byCreatedAt = a.createdAt.localeCompare(b.createdAt);
-  if (byCreatedAt !== 0) {
-    return byCreatedAt;
-  }
-  return a.id.localeCompare(b.id);
-}
-
-function compareEntriesDesc(a: Entry, b: Entry): number {
-  const byDate = b.occurredOn.localeCompare(a.occurredOn);
-  if (byDate !== 0) {
-    return byDate;
-  }
-  return b.id.localeCompare(a.id);
-}
-
-interface PreviewUserRecord {
-  user: User;
-  password: string | null;
-}
-
-const MIN_PREVIEW_PASSWORD_LENGTH = 6;
-
-const DEFAULT_PREVIEW_CATEGORIES: readonly string[] = [
-  "Alimentação",
-  "Moradia",
-  "Transporte",
-  "Saúde",
-  "Lazer",
-  "Educação",
-  "Assinaturas",
-  "Salário",
-  "Outros",
-];
+const compareEntriesDesc = compareDatedRecordsDesc<Entry>(
+  (entry) => entry.occurredOn,
+);
+const compareContributionsDesc = compareDatedRecordsDesc<GoalContribution>(
+  (contribution) => contribution.contributedOn,
+);
 
 function compareBreakdownDesc(
   a: { readonly totalCents: number; readonly label: string },
@@ -77,221 +68,16 @@ function compareBreakdownDesc(
 }
 
 export function createBrowserPreviewApp(): App {
-  const nowIso = new Date().toISOString();
-  const currentMonth = getReferenceMonthForDate(getTodayIsoDate(), 1);
-  const prevMonth1 = shiftReferenceMonth(currentMonth, -1);
-  const prevMonth2 = shiftReferenceMonth(currentMonth, -2);
-
-  const demoUser: User = {
-    id: "preview-user",
-    username: "demo",
-    name: "Ana Silva (Demo)",
-    expectedMonthlyIncomeCents: 650_000,
-    financialMonthStartDay: 1,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-  const users: PreviewUserRecord[] = [{ user: demoUser, password: null }];
-  let currentUserId: string | null = demoUser.id;
-  const seedUserId = demoUser.id;
-
-  let categories: Category[] = [
-    { id: "cat-1", userId: seedUserId, name: "Alimentação", createdAt: nowIso },
-    { id: "cat-2", userId: seedUserId, name: "Moradia", createdAt: nowIso },
-    { id: "cat-3", userId: seedUserId, name: "Transporte", createdAt: nowIso },
-    { id: "cat-4", userId: seedUserId, name: "Lazer", createdAt: nowIso },
-    { id: "cat-5", userId: seedUserId, name: "Salário", createdAt: nowIso },
-  ];
-  let people: Person[] = [
-    { id: "per-1", userId: seedUserId, name: "Ana", createdAt: nowIso },
-    { id: "per-2", userId: seedUserId, name: "João", createdAt: nowIso },
-  ];
-  let accounts: Omit<BankAccount, "currentBalanceCents">[] = [
-    {
-      id: "acc-1",
-      userId: seedUserId,
-      name: "Conta Corrente",
-      institution: "Itaú",
-      accountType: "checking",
-      initialBalanceCents: 250_000,
-      archivedAt: null,
-      createdAt: nowIso,
-    },
-    {
-      id: "acc-2",
-      userId: seedUserId,
-      name: "Cartão Nubank",
-      institution: "Nubank",
-      accountType: "credit_card",
-      initialBalanceCents: 0,
-      archivedAt: null,
-      createdAt: nowIso,
-    },
-  ];
-  let entries: Entry[] = [
-    {
-      id: "ent-1",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-1",
-      categoryId: "cat-5",
-      amountCents: 650_000,
-      occurredOn: `${currentMonth}-05`,
-      description: "Salário Mensal",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-2",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-1",
-      categoryId: "cat-2",
-      amountCents: -180_000,
-      occurredOn: `${currentMonth}-08`,
-      description: "Aluguel",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-3",
-      userId: seedUserId,
-      bankAccountId: "acc-2",
-      personId: "per-1",
-      categoryId: "cat-1",
-      amountCents: -85_000,
-      occurredOn: `${currentMonth}-10`,
-      description: "Supermercado",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-4",
-      userId: seedUserId,
-      bankAccountId: "acc-2",
-      personId: "per-2",
-      categoryId: "cat-4",
-      amountCents: -32_000,
-      occurredOn: `${currentMonth}-12`,
-      description: "Cinema e Jantar",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-5",
-      userId: seedUserId,
-      bankAccountId: "acc-2",
-      personId: null,
-      categoryId: null,
-      amountCents: -15_000,
-      occurredOn: `${currentMonth}-14`,
-      description: "Compra sem classificação",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-6",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-1",
-      categoryId: "cat-5",
-      amountCents: 620_000,
-      occurredOn: `${prevMonth1}-05`,
-      description: "Salário mês anterior",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-7",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-1",
-      categoryId: "cat-1",
-      amountCents: -240_000,
-      occurredOn: `${prevMonth1}-15`,
-      description: "Despesas mês anterior",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-8",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-1",
-      categoryId: "cat-5",
-      amountCents: 600_000,
-      occurredOn: `${prevMonth2}-05`,
-      description: "Salário 2 meses atrás",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-9",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-2",
-      categoryId: "cat-3",
-      amountCents: -195_000,
-      occurredOn: `${prevMonth2}-18`,
-      description: "Transporte 2 meses atrás",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-  ];
-  let monthlyLimits: MonthlyLimitGoal[] = [
-    {
-      id: "goal-1",
-      userId: seedUserId,
-      type: "monthly_limit",
-      name: "Limite Alimentação",
-      targetCents: 100_000,
-      categoryId: "cat-1",
-      personId: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-  ];
-  let savingsGoals: SavingsGoal[] = [
-    {
-      id: "goal-2",
-      userId: seedUserId,
-      type: "savings_goal",
-      name: "Reserva de Emergência",
-      targetCents: 1_000_000,
-      deadlineOn: "2027-12-31",
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-  ];
-  let contributions: GoalContribution[] = [
-    {
-      id: "con-1",
-      userId: seedUserId,
-      goalId: "goal-2",
-      amountCents: 350_000,
-      contributedOn: `${currentMonth}-06`,
-      note: "Aporte mensal (demo)",
-      createdAt: nowIso,
-    },
-  ];
+  const seed = createBrowserPreviewSeed();
+  const users: PreviewUserRecord[] = seed.users;
+  let currentUserId: string | null = seed.demoUser.id;
+  let categories: Category[] = seed.categories;
+  let people: Person[] = seed.people;
+  let accounts: PreviewAccountRecord[] = seed.accounts;
+  let entries: Entry[] = seed.entries;
+  let monthlyLimits: MonthlyLimitGoal[] = seed.monthlyLimits;
+  let savingsGoals: SavingsGoal[] = seed.savingsGoals;
+  let contributions: GoalContribution[] = seed.contributions;
 
   function getCurrentUserRecord(): PreviewUserRecord | null {
     if (!currentUserId) {
@@ -303,7 +89,10 @@ export function createBrowserPreviewApp(): App {
   function requireCurrentUserRecord(): PreviewUserRecord {
     const record = getCurrentUserRecord();
     if (!record) {
-      throw new AppError("UNAUTHENTICATED", "Faça login para continuar.");
+      throw new AppError(
+        "UNAUTHENTICATED",
+        "É necessário fazer login para acessar este recurso.",
+      );
     }
     return record;
   }
@@ -315,7 +104,7 @@ export function createBrowserPreviewApp(): App {
   function assertAccountOwnedByUser(
     accountId: string,
     userId: string,
-  ): Omit<BankAccount, "currentBalanceCents"> {
+  ): PreviewAccountRecord {
     const account = accounts.find(
       (candidate) => candidate.id === accountId && candidate.userId === userId,
     );
@@ -358,17 +147,29 @@ export function createBrowserPreviewApp(): App {
     }
   }
 
-  function assertSavingsGoalOwnedByUser(
+  function requireGoalOwnedByUser<
+    TGoal extends MonthlyLimitGoal | SavingsGoal,
+  >(
+    expectedGoals: readonly TGoal[],
+    otherGoals: readonly (MonthlyLimitGoal | SavingsGoal)[],
     goalId: string,
     userId: string,
-  ): SavingsGoal {
-    const goal = savingsGoals.find(
+    mismatchMessage: string,
+  ): TGoal {
+    const goal = expectedGoals.find(
       (candidate) => candidate.id === goalId && candidate.userId === userId,
     );
-    if (!goal) {
-      throw new AppError("NOT_FOUND", "Meta não encontrada.");
+    if (goal) {
+      return goal;
     }
-    return goal;
+    if (
+      otherGoals.some(
+        (candidate) => candidate.id === goalId && candidate.userId === userId,
+      )
+    ) {
+      throw new AppError("VALIDATION_ERROR", mismatchMessage);
+    }
+    throw new AppError("NOT_FOUND", "Meta não encontrada.");
   }
 
   function createPreviewNamedEntityApi<
@@ -403,11 +204,12 @@ export function createBrowserPreviewApp(): App {
         if (!name) {
           throw new AppError("VALIDATION_ERROR", messages.requiredName);
         }
-        const key = normalizePtBr(name);
+        const key = normalizePtBrText(name);
         if (
           getItems().some(
             (item) =>
-              item.userId === current.id && normalizePtBr(item.name) === key,
+              item.userId === current.id &&
+              normalizePtBrText(item.name) === key,
           )
         ) {
           throw new AppError("ALREADY_EXISTS", messages.alreadyExists);
@@ -434,13 +236,13 @@ export function createBrowserPreviewApp(): App {
         if (!target) {
           throw new AppError("NOT_FOUND", messages.notFound);
         }
-        const key = normalizePtBr(name);
+        const key = normalizePtBrText(name);
         if (
           items.some(
             (item) =>
               item.userId === current.id &&
               item.id !== id &&
-              normalizePtBr(item.name) === key,
+              normalizePtBrText(item.name) === key,
           )
         ) {
           throw new AppError("ALREADY_EXISTS", messages.alreadyExists);
@@ -499,9 +301,7 @@ export function createBrowserPreviewApp(): App {
     };
   }
 
-  function withBalance(
-    account: Omit<BankAccount, "currentBalanceCents">,
-  ): BankAccount {
+  function withBalance(account: PreviewAccountRecord): BankAccount {
     const delta = entries
       .filter(
         (entry) =>
@@ -555,36 +355,42 @@ export function createBrowserPreviewApp(): App {
     },
     async createMonthlyLimit(input) {
       const current = requireUser();
-      assertOptionalCategoryOwnedByUser(input.categoryId, current.id);
-      assertOptionalPersonOwnedByUser(input.personId, current.id);
+      const validated = validateMonthlyLimitFields(input);
+      assertOptionalCategoryOwnedByUser(validated.categoryId, current.id);
+      assertOptionalPersonOwnedByUser(validated.personId, current.id);
+      const now = new Date().toISOString();
       const goal: MonthlyLimitGoal = {
         id: crypto.randomUUID(),
         userId: current.id,
         type: "monthly_limit",
-        name: input.name.trim(),
-        targetCents: input.targetCents,
-        categoryId: input.categoryId ?? null,
-        personId: input.personId ?? null,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        name: validated.name,
+        targetCents: validated.targetCents,
+        categoryId: validated.categoryId,
+        personId: validated.personId,
+        createdAt: now,
+        updatedAt: now,
       };
       monthlyLimits = [...monthlyLimits, goal];
       return goal;
     },
     async updateMonthlyLimit(id, input) {
       const current = requireUser();
-      const updated = monthlyLimits.find(
-        (g) => g.id === id && g.userId === current.id,
+      const validated = validateMonthlyLimitFields(input);
+      const updated = requireGoalOwnedByUser(
+        monthlyLimits,
+        savingsGoals,
+        id,
+        current.id,
+        "A Meta informada não é um Limite de Gasto Mensal.",
       );
-      if (!updated) throw new AppError("NOT_FOUND", "Meta não encontrada.");
-      assertOptionalCategoryOwnedByUser(input.categoryId, current.id);
-      assertOptionalPersonOwnedByUser(input.personId, current.id);
+      assertOptionalCategoryOwnedByUser(validated.categoryId, current.id);
+      assertOptionalPersonOwnedByUser(validated.personId, current.id);
       const next: MonthlyLimitGoal = {
         ...updated,
-        name: input.name.trim(),
-        targetCents: input.targetCents,
-        categoryId: input.categoryId ?? null,
-        personId: input.personId ?? null,
+        name: validated.name,
+        targetCents: validated.targetCents,
+        categoryId: validated.categoryId,
+        personId: validated.personId,
         updatedAt: new Date().toISOString(),
       };
       monthlyLimits = monthlyLimits.map((g) =>
@@ -616,27 +422,36 @@ export function createBrowserPreviewApp(): App {
     },
     async createSavingsGoal(input) {
       const current = requireUser();
+      const validated = validateSavingsGoalFields(input);
+      const now = new Date().toISOString();
       const goal: SavingsGoal = {
         id: crypto.randomUUID(),
         userId: current.id,
         type: "savings_goal",
-        name: input.name.trim(),
-        targetCents: input.targetCents,
-        deadlineOn: input.deadlineOn ?? null,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        name: validated.name,
+        targetCents: validated.targetCents,
+        deadlineOn: validated.deadlineOn,
+        createdAt: now,
+        updatedAt: now,
       };
       savingsGoals = [...savingsGoals, goal];
       return goal;
     },
     async updateSavingsGoal(id, input) {
       const current = requireUser();
-      const updated = assertSavingsGoalOwnedByUser(id, current.id);
+      const validated = validateSavingsGoalFields(input);
+      const updated = requireGoalOwnedByUser(
+        savingsGoals,
+        monthlyLimits,
+        id,
+        current.id,
+        "A Meta informada não é um Objetivo de Economia.",
+      );
       const next: SavingsGoal = {
         ...updated,
-        name: input.name.trim(),
-        targetCents: input.targetCents,
-        deadlineOn: input.deadlineOn ?? null,
+        name: validated.name,
+        targetCents: validated.targetCents,
+        deadlineOn: validated.deadlineOn,
         updatedAt: new Date().toISOString(),
       };
       savingsGoals = savingsGoals.map((g) =>
@@ -664,21 +479,34 @@ export function createBrowserPreviewApp(): App {
     },
     async listContributions(goalId) {
       const current = requireUser();
-      assertSavingsGoalOwnedByUser(goalId, current.id);
-      return contributions.filter(
-        (c) => c.userId === current.id && c.goalId === goalId,
+      requireGoalOwnedByUser(
+        savingsGoals,
+        monthlyLimits,
+        goalId,
+        current.id,
+        "Aportes existem apenas para Objetivos de Economia.",
       );
+      return contributions
+        .filter((c) => c.userId === current.id && c.goalId === goalId)
+        .sort(compareContributionsDesc);
     },
     async addContribution(goalId, input) {
       const current = requireUser();
-      assertSavingsGoalOwnedByUser(goalId, current.id);
+      const validated = validateContributionFields(input);
+      requireGoalOwnedByUser(
+        savingsGoals,
+        monthlyLimits,
+        goalId,
+        current.id,
+        "Aportes só podem ser registrados em Objetivos de Economia.",
+      );
       const created: GoalContribution = {
         id: crypto.randomUUID(),
         userId: current.id,
         goalId,
-        amountCents: input.amountCents,
-        contributedOn: input.contributedOn,
-        note: input.note?.trim() || null,
+        amountCents: validated.amountCents,
+        contributedOn: validated.contributedOn,
+        note: validated.note,
         createdAt: new Date().toISOString(),
       };
       contributions = [created, ...contributions];
@@ -702,7 +530,7 @@ export function createBrowserPreviewApp(): App {
     auth: {
       async register(input) {
         const name = input.name.trim();
-        const username = normalizePtBr(input.username.trim());
+        const username = normalizePtBrText(input.username.trim());
         const password = input.password;
 
         if (!name) {
@@ -711,15 +539,15 @@ export function createBrowserPreviewApp(): App {
         if (!username) {
           throw new AppError("VALIDATION_ERROR", "Informe um login válido.");
         }
-        if (password.length < MIN_PREVIEW_PASSWORD_LENGTH) {
+        if (password.length < MIN_PASSWORD_LENGTH) {
           throw new AppError(
             "VALIDATION_ERROR",
-            `A senha deve ter pelo menos ${MIN_PREVIEW_PASSWORD_LENGTH} caracteres.`,
+            `A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`,
           );
         }
         if (
           users.some(
-            (record) => normalizePtBr(record.user.username) === username,
+            (record) => normalizePtBrText(record.user.username) === username,
           )
         ) {
           throw new AppError(
@@ -741,7 +569,7 @@ export function createBrowserPreviewApp(): App {
         users.push({ user: created, password });
         categories = [
           ...categories,
-          ...DEFAULT_PREVIEW_CATEGORIES.map((categoryName) => ({
+          ...DEFAULT_CATEGORIES.map((categoryName) => ({
             id: crypto.randomUUID(),
             userId: created.id,
             name: categoryName,
@@ -751,7 +579,7 @@ export function createBrowserPreviewApp(): App {
         return { ...created };
       },
       async login(input) {
-        const username = normalizePtBr(input.username.trim());
+        const username = normalizePtBrText(input.username.trim());
         const password = input.password;
         if (!username || !password) {
           throw new AppError(
@@ -760,7 +588,7 @@ export function createBrowserPreviewApp(): App {
           );
         }
         const record = users.find(
-          (candidate) => normalizePtBr(candidate.user.username) === username,
+          (candidate) => normalizePtBrText(candidate.user.username) === username,
         );
         if (
           !record ||
@@ -785,10 +613,20 @@ export function createBrowserPreviewApp(): App {
       },
       async updateProfile(input) {
         const record = requireCurrentUserRecord();
+        const name = input.name.trim();
+        if (!name) {
+          throw new AppError("VALIDATION_ERROR", "Informe o nome do Usuário.");
+        }
+        assertValidExpectedMonthlyIncomeCents(input.expectedMonthlyIncomeCents);
+        assertValidFinancialMonthStartDay(input.financialMonthStartDay);
+        const normalizedIncome =
+          input.expectedMonthlyIncomeCents === 0
+            ? 0
+            : input.expectedMonthlyIncomeCents;
         const updated: User = {
           ...record.user,
-          name: input.name.trim(),
-          expectedMonthlyIncomeCents: input.expectedMonthlyIncomeCents,
+          name,
+          expectedMonthlyIncomeCents: normalizedIncome,
           financialMonthStartDay: input.financialMonthStartDay,
           updatedAt: new Date().toISOString(),
         };
@@ -800,10 +638,10 @@ export function createBrowserPreviewApp(): App {
         if (!input.currentPassword) {
           throw new AppError("VALIDATION_ERROR", "Informe a senha atual.");
         }
-        if (input.newPassword.length < MIN_PREVIEW_PASSWORD_LENGTH) {
+        if (input.newPassword.length < MIN_PASSWORD_LENGTH) {
           throw new AppError(
             "VALIDATION_ERROR",
-            `A nova senha deve ter pelo menos ${MIN_PREVIEW_PASSWORD_LENGTH} caracteres.`,
+            `A nova senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`,
           );
         }
         if (
@@ -862,20 +700,19 @@ export function createBrowserPreviewApp(): App {
       },
       async create(input) {
         const current = requireUser();
-        const name = input.name.trim();
-        if (!name) {
-          throw new AppError(
-            "VALIDATION_ERROR",
-            "Informe o nome da Conta Bancária.",
-          );
-        }
+        const validated = validateBankAccountFields({
+          name: input.name,
+          institution: input.institution,
+          accountType: input.accountType,
+          initialBalanceCents: input.initialBalanceCents ?? 0,
+        });
         const created = {
           id: crypto.randomUUID(),
           userId: current.id,
-          name,
-          institution: input.institution?.trim() || null,
-          accountType: input.accountType,
-          initialBalanceCents: input.initialBalanceCents ?? 0,
+          name: validated.name,
+          institution: validated.institution,
+          accountType: validated.accountType,
+          initialBalanceCents: validated.initialBalanceCents,
           archivedAt: null,
           createdAt: new Date().toISOString(),
         };
@@ -884,20 +721,19 @@ export function createBrowserPreviewApp(): App {
       },
       async update(id, input) {
         const current = requireUser();
-        const target = assertAccountOwnedByUser(id, current.id);
-        const name = input.name.trim();
-        if (!name) {
-          throw new AppError(
-            "VALIDATION_ERROR",
-            "Informe o nome da Conta Bancária.",
-          );
-        }
-        const next = {
-          ...target,
-          name,
-          institution: input.institution?.trim() || null,
+        const validated = validateBankAccountFields({
+          name: input.name,
+          institution: input.institution,
           accountType: input.accountType,
           initialBalanceCents: input.initialBalanceCents,
+        });
+        const target = assertAccountOwnedByUser(id, current.id);
+        const next = {
+          ...target,
+          name: validated.name,
+          institution: validated.institution,
+          accountType: validated.accountType,
+          initialBalanceCents: validated.initialBalanceCents,
         };
         accounts = accounts.map((a) =>
           a.id === id && a.userId === current.id ? next : a,
@@ -907,7 +743,10 @@ export function createBrowserPreviewApp(): App {
       async archive(id) {
         const current = requireUser();
         const target = assertAccountOwnedByUser(id, current.id);
-        const next = { ...target, archivedAt: new Date().toISOString() };
+        const next = {
+          ...target,
+          archivedAt: target.archivedAt ?? new Date().toISOString(),
+        };
         accounts = accounts.map((a) =>
           a.id === id && a.userId === current.id ? next : a,
         );
@@ -943,25 +782,27 @@ export function createBrowserPreviewApp(): App {
     entries: {
       async list(filter) {
         const current = requireUser();
+        const monthWindow =
+          filter?.referenceMonth !== undefined
+            ? getFinancialMonthWindow(
+                filter.referenceMonth,
+                current.financialMonthStartDay,
+              )
+            : null;
         return entries
           .filter((entry) => {
             if (entry.userId !== current.id) {
               return false;
             }
-            if (filter?.referenceMonth) {
-              const w = getFinancialMonthWindow(
-                filter.referenceMonth,
-                current.financialMonthStartDay,
-              );
-              if (
-                entry.occurredOn < w.startDate ||
-                entry.occurredOn > w.endDate
-              ) {
-                return false;
-              }
+            if (
+              monthWindow !== null &&
+              (entry.occurredOn < monthWindow.startDate ||
+                entry.occurredOn > monthWindow.endDate)
+            ) {
+              return false;
             }
             if (
-              filter?.bankAccountId &&
+              filter?.bankAccountId !== undefined &&
               entry.bankAccountId !== filter.bankAccountId
             ) {
               return false;
@@ -1007,8 +848,8 @@ export function createBrowserPreviewApp(): App {
             }
             if (
               filter?.search &&
-              !normalizePtBr(entry.description).includes(
-                normalizePtBr(filter.search.trim()),
+              !normalizePtBrText(entry.description).includes(
+                normalizePtBrText(filter.search.trim()),
               )
             ) {
               return false;
@@ -1019,45 +860,69 @@ export function createBrowserPreviewApp(): App {
       },
       async create(input) {
         const current = requireUser();
-        assertAccountOwnedByUser(input.bankAccountId, current.id);
-        assertOptionalPersonOwnedByUser(input.personId, current.id);
-        assertOptionalCategoryOwnedByUser(input.categoryId, current.id);
+        const validated = validateEntryFields(input);
+        const account = assertAccountOwnedByUser(
+          validated.bankAccountId,
+          current.id,
+        );
+        if (account.archivedAt !== null) {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            ARCHIVED_ENTRY_ACCOUNT_MESSAGE,
+          );
+        }
+        assertOptionalPersonOwnedByUser(validated.personId, current.id);
+        assertOptionalCategoryOwnedByUser(validated.categoryId, current.id);
+        const now = new Date().toISOString();
         const created: Entry = {
           id: crypto.randomUUID(),
           userId: current.id,
-          bankAccountId: input.bankAccountId,
-          personId: input.personId ?? null,
-          categoryId: input.categoryId ?? null,
-          amountCents: input.amountCents,
-          occurredOn: input.occurredOn,
-          description: input.description.trim(),
+          bankAccountId: validated.bankAccountId,
+          personId: validated.personId,
+          categoryId: validated.categoryId,
+          amountCents: validated.amountCents,
+          occurredOn: validated.occurredOn,
+          description: validated.description,
           source: "manual",
           importKey: null,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
+          createdAt: now,
+          updatedAt: now,
         };
         entries = [created, ...entries];
         return created;
       },
       async update(id, input) {
         const current = requireUser();
+        const validated = validateEntryFields(input);
         const target = entries.find(
           (e) => e.id === id && e.userId === current.id,
         );
         if (!target) {
           throw new AppError("NOT_FOUND", "Lançamento não encontrado.");
         }
-        assertAccountOwnedByUser(input.bankAccountId, current.id);
-        assertOptionalPersonOwnedByUser(input.personId, current.id);
-        assertOptionalCategoryOwnedByUser(input.categoryId, current.id);
+        const destAccount = assertAccountOwnedByUser(
+          validated.bankAccountId,
+          current.id,
+        );
+        if (
+          validated.bankAccountId !== target.bankAccountId &&
+          destAccount.archivedAt !== null
+        ) {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            ARCHIVED_ENTRY_ACCOUNT_MESSAGE,
+          );
+        }
+        assertOptionalPersonOwnedByUser(validated.personId, current.id);
+        assertOptionalCategoryOwnedByUser(validated.categoryId, current.id);
         const next: Entry = {
           ...target,
-          bankAccountId: input.bankAccountId,
-          personId: input.personId ?? null,
-          categoryId: input.categoryId ?? null,
-          amountCents: input.amountCents,
-          occurredOn: input.occurredOn,
-          description: input.description.trim(),
+          bankAccountId: validated.bankAccountId,
+          personId: validated.personId,
+          categoryId: validated.categoryId,
+          amountCents: validated.amountCents,
+          occurredOn: validated.occurredOn,
+          description: validated.description,
           updatedAt: new Date().toISOString(),
         };
         entries = entries.map((e) =>
@@ -1132,11 +997,6 @@ export function createBrowserPreviewApp(): App {
           (c) => c.userId === current.id,
         );
         const userPeople = people.filter((p) => p.userId === current.id);
-
-        if (query.bankAccountId !== undefined) {
-          assertAccountOwnedByUser(query.bankAccountId, current.id);
-        }
-        assertOptionalPersonOwnedByUser(query.personId, current.id);
 
         const targetAccounts =
           query.bankAccountId !== undefined

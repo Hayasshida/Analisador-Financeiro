@@ -66,7 +66,7 @@ function normalizeOptionalInstitution(
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function validateBankAccountFields(input: {
+export function validateBankAccountFields(input: {
   readonly name: string;
   readonly institution?: string | null;
   readonly accountType: BankAccountType;

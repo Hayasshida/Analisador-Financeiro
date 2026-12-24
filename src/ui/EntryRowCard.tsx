@@ -6,6 +6,7 @@ import type {
 } from "../packages/finance-app";
 import { formatCentsAsBrl } from "./brl";
 import { ClassificationSelects } from "./ClassificationSelects";
+import { ConfirmDeleteBar } from "./ConfirmDeleteBar";
 import { formatIsoDatePtBr } from "./dates";
 
 interface EntryRowCardProps {
@@ -14,6 +15,7 @@ interface EntryRowCardProps {
   readonly people: readonly Person[];
   readonly categories: readonly Category[];
   readonly busy: boolean;
+  readonly deleting: boolean;
   readonly isConfirmingDelete: boolean;
   readonly onQuickClassify: (entry: Entry, patch: ClassifyEntryInput) => void;
   readonly onEdit: (entry: Entry) => void;
@@ -28,6 +30,7 @@ export function EntryRowCard({
   people,
   categories,
   busy,
+  deleting,
   isConfirmingDelete,
   onQuickClassify,
   onEdit,
@@ -96,33 +99,18 @@ export function EntryRowCard({
       </div>
 
       {isConfirmingDelete && (
-        <div className="confirm-delete-bar">
-          <span>
-            Excluir definitivamente <strong>{entry.description}</strong>? O
-            saldo da Conta Bancária será recalculado imediatamente.
-            {entry.source === "ofx"
-              ? " Lançamentos importados excluídos poderão retornar em futuras importações OFX."
-              : ""}
-          </span>
-          <div className="entity-actions">
-            <button
-              type="button"
-              className="danger-button"
-              onClick={() => onConfirmDelete(entry)}
-              disabled={busy}
-            >
-              Confirmar exclusão
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={onCancelDelete}
-              disabled={busy}
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
+        <ConfirmDeleteBar
+          disabled={busy}
+          deleting={deleting}
+          onConfirm={() => onConfirmDelete(entry)}
+          onCancel={onCancelDelete}
+        >
+          Excluir definitivamente <strong>{entry.description}</strong>? O saldo
+          da Conta Bancária será recalculado imediatamente.
+          {entry.source === "ofx"
+            ? " Lançamentos importados excluídos poderão retornar em futuras importações OFX."
+            : ""}
+        </ConfirmDeleteBar>
       )}
     </li>
   );

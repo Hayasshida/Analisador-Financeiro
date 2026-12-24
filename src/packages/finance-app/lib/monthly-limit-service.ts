@@ -1,5 +1,4 @@
 import type { SqlExecutor } from "../../database";
-import { assertOptionalLinkedEntityForUser } from "./entry-helpers";
 import { AppError } from "./errors";
 import { getFinancialMonthWindow } from "./financial-month";
 import {
@@ -9,6 +8,7 @@ import {
   goalNotFoundError,
   requireGoalRowForUser,
 } from "./goal-helpers";
+import { assertOptionalLinkedEntityForUser } from "./linked-entity-helpers";
 import { roundPercentOneDecimal } from "./percent";
 import { compareByNamePtBr } from "./pt-br-text";
 import type {
@@ -57,7 +57,7 @@ function resolveMonthlyLimitStatus(
   return "ok";
 }
 
-function validateMonthlyLimitFields(
+export function validateMonthlyLimitFields(
   input: CreateMonthlyLimitInput | UpdateMonthlyLimitInput,
 ): {
   readonly name: string;

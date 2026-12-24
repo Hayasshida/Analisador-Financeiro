@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex as StdMutex;
 
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -9,9 +10,44 @@ use sqlx::{
     sqlite::{SqliteArguments, SqliteValueRef},
     AssertSqlSafe, Column, Executor, Pool, Row, Sqlite, TypeInfo, Value, ValueRef,
 };
-use tauri::State;
+use tauri::{State, Webview};
 use tauri_plugin_sql::{DbInstances, DbPool};
 use tokio::sync::Mutex;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TxOwner {
+    pub window_label: String,
+    pub webview_label: String,
+}
+
+impl TxOwner {
+    pub fn new(window_label: impl Into<String>, webview_label: impl Into<String>) -> Self {
+        Self {
+            window_label: window_label.into(),
+            webview_label: webview_label.into(),
+        }
+    }
+}
+
+struct PinnedTransaction {
+    owner: TxOwner,
+    conn: PoolConnection<Sqlite>,
+}
+
+#[derive(Default)]
+struct CleanupEpochs {
+    global: u64,
+    by_webview: HashMap<String, u64>,
+    by_window: HashMap<String, u64>,
+}
+
+impl CleanupEpochs {
+    fn snapshot(&self, owner: &TxOwner) -> (u64, u64, u64) {
+        let webview_epoch = self.by_webview.get(&owner.webview_label).copied().unwrap_or(0);
+        let window_epoch = self.by_window.get(&owner.window_label).copied().unwrap_or(0);
+        (self.global, webview_epoch, window_epoch)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,7 +58,8 @@ pub struct SqlExecuteResult {
 
 pub struct SqliteTxState {
     next_id: AtomicU64,
-    connections: Mutex<HashMap<u64, PoolConnection<Sqlite>>>,
+    connections: Mutex<HashMap<u64, PinnedTransaction>>,
+    epochs: StdMutex<CleanupEpochs>,
 }
 
 impl SqliteTxState {
@@ -30,6 +67,7 @@ impl SqliteTxState {
         Self {
             next_id: AtomicU64::new(1),
             connections: Mutex::new(HashMap::new()),
+            epochs: StdMutex::new(CleanupEpochs::default()),
         }
     }
 }
@@ -142,10 +180,31 @@ fn decode_sqlite_value(value: SqliteValueRef<'_>) -> Result<JsonValue, String> {
     Ok(decoded)
 }
 
+async fn rollback_and_release(mut conn: PoolConnection<Sqlite>) {
+    if (&mut *conn).execute("ROLLBACK").await.is_err() {
+        let _ = conn.close().await;
+    }
+}
+
+#[cfg(test)]
 pub async fn begin_transaction(
     pool: &Pool<Sqlite>,
     tx_state: &SqliteTxState,
 ) -> Result<u64, String> {
+    begin_transaction_for_owner(pool, tx_state, TxOwner::new("test-window", "test-webview")).await
+}
+
+pub async fn begin_transaction_for_owner(
+    pool: &Pool<Sqlite>,
+    tx_state: &SqliteTxState,
+    owner: TxOwner,
+) -> Result<u64, String> {
+    let start_epoch = tx_state
+        .epochs
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .snapshot(&owner);
+
     let mut conn = pool.acquire().await.map_err(|err| err.to_string())?;
     (&mut *conn)
         .execute("PRAGMA foreign_keys = ON")
@@ -156,8 +215,20 @@ pub async fn begin_transaction(
         .await
         .map_err(|err| err.to_string())?;
 
+    let mut connections = tx_state.connections.lock().await;
+    let current_epoch = tx_state
+        .epochs
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .snapshot(&owner);
+    if current_epoch != start_epoch {
+        drop(connections);
+        rollback_and_release(conn).await;
+        return Err("Transaction aborted because webview reloaded or closed".to_string());
+    }
+
     let tx_id = tx_state.next_id.fetch_add(1, Ordering::Relaxed);
-    tx_state.connections.lock().await.insert(tx_id, conn);
+    connections.insert(tx_id, PinnedTransaction { owner, conn });
     Ok(tx_id)
 }
 
@@ -168,12 +239,12 @@ pub async fn execute_in_transaction(
     values: Vec<JsonValue>,
 ) -> Result<SqlExecuteResult, String> {
     let mut connections = tx_state.connections.lock().await;
-    let conn = connections
+    let pinned = connections
         .get_mut(&tx_id)
         .ok_or_else(|| format!("Transaction {tx_id} not found or already closed"))?;
 
     let sql_query = bind_json_values(sqlx::query(AssertSqlSafe(query)), values)?;
-    let result = (&mut **conn)
+    let result = (&mut *pinned.conn)
         .execute(sql_query)
         .await
         .map_err(|err| err.to_string())?;
@@ -191,12 +262,12 @@ pub async fn select_in_transaction(
     values: Vec<JsonValue>,
 ) -> Result<Vec<IndexMap<String, JsonValue>>, String> {
     let mut connections = tx_state.connections.lock().await;
-    let conn = connections
+    let pinned = connections
         .get_mut(&tx_id)
         .ok_or_else(|| format!("Transaction {tx_id} not found or already closed"))?;
 
     let sql_query = bind_json_values(sqlx::query(AssertSqlSafe(query)), values)?;
-    let rows = (&mut **conn)
+    let rows = (&mut *pinned.conn)
         .fetch_all(sql_query)
         .await
         .map_err(|err| err.to_string())?;
@@ -221,10 +292,11 @@ pub async fn commit_transaction(tx_state: &SqliteTxState, tx_id: u64) -> Result<
         connections
             .remove(&tx_id)
             .ok_or_else(|| format!("Transaction {tx_id} not found or already closed"))?
+            .conn
     };
 
     if let Err(commit_err) = (&mut *conn).execute("COMMIT").await {
-        let _ = (&mut *conn).execute("ROLLBACK").await;
+        rollback_and_release(conn).await;
         return Err(commit_err.to_string());
     }
 
@@ -237,23 +309,107 @@ pub async fn rollback_transaction(tx_state: &SqliteTxState, tx_id: u64) -> Resul
         connections
             .remove(&tx_id)
             .ok_or_else(|| format!("Transaction {tx_id} not found or already closed"))?
+            .conn
     };
 
-    (&mut *conn)
-        .execute("ROLLBACK")
-        .await
-        .map_err(|err| err.to_string())?;
+    if let Err(rollback_err) = (&mut *conn).execute("ROLLBACK").await {
+        let _ = conn.close().await;
+        return Err(rollback_err.to_string());
+    }
     Ok(())
+}
+
+async fn rollback_transactions_where<F, E>(
+    tx_state: &SqliteTxState,
+    bump_epoch: E,
+    mut matches: F,
+) -> usize
+where
+    E: FnOnce(&mut CleanupEpochs),
+    F: FnMut(&PinnedTransaction) -> bool,
+{
+    let orphaned: Vec<PinnedTransaction> = {
+        let mut connections = tx_state.connections.lock().await;
+        {
+            let mut epochs = tx_state
+                .epochs
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            bump_epoch(&mut epochs);
+        }
+
+        let matching_ids: Vec<u64> = connections
+            .iter()
+            .filter_map(|(&id, pinned)| matches(pinned).then_some(id))
+            .collect();
+
+        let mut removed = Vec::with_capacity(matching_ids.len());
+        for id in matching_ids {
+            if let Some(pinned) = connections.remove(&id) {
+                removed.push(pinned);
+            }
+        }
+        removed
+    };
+
+    let count = orphaned.len();
+    for pinned in orphaned {
+        rollback_and_release(pinned.conn).await;
+    }
+    count
+}
+
+pub async fn rollback_transactions_for_webview(
+    tx_state: &SqliteTxState,
+    webview_label: &str,
+) -> usize {
+    let label = webview_label.to_owned();
+    rollback_transactions_where(
+        tx_state,
+        move |epochs| {
+            *epochs.by_webview.entry(label).or_insert(0) += 1;
+        },
+        |pinned| pinned.owner.webview_label == webview_label,
+    )
+    .await
+}
+
+pub async fn rollback_transactions_for_window(
+    tx_state: &SqliteTxState,
+    window_label: &str,
+) -> usize {
+    let label = window_label.to_owned();
+    rollback_transactions_where(
+        tx_state,
+        move |epochs| {
+            *epochs.by_window.entry(label).or_insert(0) += 1;
+        },
+        |pinned| pinned.owner.window_label == window_label,
+    )
+    .await
+}
+
+pub async fn rollback_all_transactions(tx_state: &SqliteTxState) -> usize {
+    rollback_transactions_where(
+        tx_state,
+        |epochs| {
+            epochs.global += 1;
+        },
+        |_| true,
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn sql_tx_begin(
+    webview: Webview,
     db_instances: State<'_, DbInstances>,
     tx_state: State<'_, SqliteTxState>,
     db: String,
 ) -> Result<u64, String> {
     let pool = get_sqlite_pool(&db_instances, &db).await?;
-    begin_transaction(&pool, &tx_state).await
+    let owner = TxOwner::new(webview.window().label(), webview.label());
+    begin_transaction_for_owner(&pool, &tx_state, owner).await
 }
 
 #[tauri::command]
@@ -694,6 +850,213 @@ mod tests {
             assert!(state.connections.lock().await.is_empty());
             let next_tx = begin_transaction(&pool, &state).await.unwrap();
             commit_transaction(&state, next_tx).await.unwrap();
+
+            pool.close().await;
+        });
+    }
+
+    #[test]
+    fn orphaned_transaction_is_rolled_back_on_webview_reload_and_releases_pool_and_write_lock() {
+        tauri::async_runtime::block_on(async {
+            let tmp = TempDbFile::new("orphan-webview-reload");
+            let pool = tmp.pool(1).await;
+            let state = SqliteTxState::new();
+
+            pool.execute("CREATE TABLE entries (id TEXT PRIMARY KEY, amount_cents INTEGER NOT NULL)")
+                .await
+                .unwrap();
+
+            let owner = TxOwner::new("main", "main");
+            let tx_id = begin_transaction_for_owner(&pool, &state, owner)
+                .await
+                .unwrap();
+            execute_in_transaction(
+                &state,
+                tx_id,
+                "INSERT INTO entries (id, amount_cents) VALUES ($1, $2)".to_string(),
+                vec![json!("orphan-1"), json!(-4200)],
+            )
+            .await
+            .unwrap();
+
+            // Simulate webview reload without committing or rolling back the open transaction.
+            let cleaned = rollback_transactions_for_webview(&state, "main").await;
+            assert_eq!(cleaned, 1);
+
+            // Calling cleanup again when no transactions remain is a safe no-op.
+            assert_eq!(rollback_transactions_for_webview(&state, "main").await, 0);
+
+            // Orphaned transaction handle can no longer be used.
+            let after_cleanup = execute_in_transaction(
+                &state,
+                tx_id,
+                "INSERT INTO entries (id, amount_cents) VALUES ($1, $2)".to_string(),
+                vec![json!("orphan-2"), json!(-100)],
+            )
+            .await;
+            assert!(after_cleanup.is_err());
+
+            // The single-connection pool is free, the uncommitted insert was rolled back,
+            // and a new write transaction succeeds without hitting SQLITE_BUSY or pool timeout.
+            let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM entries")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(count, 0);
+
+            let next_tx = begin_transaction_for_owner(&pool, &state, TxOwner::new("main", "main"))
+                .await
+                .unwrap();
+            execute_in_transaction(
+                &state,
+                next_tx,
+                "INSERT INTO entries (id, amount_cents) VALUES ($1, $2)".to_string(),
+                vec![json!("fresh-1"), json!(15_000)],
+            )
+            .await
+            .unwrap();
+            commit_transaction(&state, next_tx).await.unwrap();
+
+            let persisted: Vec<(String, i64)> =
+                sqlx::query_as("SELECT id, amount_cents FROM entries")
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(persisted, vec![("fresh-1".to_string(), 15_000)]);
+
+            pool.close().await;
+        });
+    }
+
+    #[test]
+    fn window_destroy_and_exit_cleanup_release_write_locks_without_affecting_other_windows() {
+        tauri::async_runtime::block_on(async {
+            let main_db = TempDbFile::new("orphan-window-main");
+            let secondary_db = TempDbFile::new("orphan-window-secondary");
+            let main_pool = main_db.pool(2).await;
+            let secondary_pool = secondary_db.pool(2).await;
+            let state = SqliteTxState::new();
+
+            main_pool
+                .execute("CREATE TABLE items (id TEXT PRIMARY KEY)")
+                .await
+                .unwrap();
+            secondary_pool
+                .execute("CREATE TABLE items (id TEXT PRIMARY KEY)")
+                .await
+                .unwrap();
+
+            let main_tx =
+                begin_transaction_for_owner(&main_pool, &state, TxOwner::new("main", "main-view"))
+                    .await
+                    .unwrap();
+            execute_in_transaction(
+                &state,
+                main_tx,
+                "INSERT INTO items (id) VALUES ($1)".to_string(),
+                vec![json!("uncommitted-main")],
+            )
+            .await
+            .unwrap();
+
+            let secondary_tx = begin_transaction_for_owner(
+                &secondary_pool,
+                &state,
+                TxOwner::new("secondary", "secondary-view"),
+            )
+            .await
+            .unwrap();
+            execute_in_transaction(
+                &state,
+                secondary_tx,
+                "INSERT INTO items (id) VALUES ($1)".to_string(),
+                vec![json!("uncommitted-secondary")],
+            )
+            .await
+            .unwrap();
+
+            // Destroying the "main" window rolls back only its orphaned transaction.
+            let cleaned_window = rollback_transactions_for_window(&state, "main").await;
+            assert_eq!(cleaned_window, 1);
+
+            // Main DB write lock is released: a direct write on another pooled connection succeeds immediately.
+            sqlx::query("INSERT INTO items (id) VALUES ($1)")
+                .bind("committed-after-destroy")
+                .execute(&main_pool)
+                .await
+                .unwrap();
+            let main_rows: Vec<String> = sqlx::query_scalar("SELECT id FROM items")
+                .fetch_all(&main_pool)
+                .await
+                .unwrap();
+            assert_eq!(main_rows, vec!["committed-after-destroy".to_string()]);
+
+            // Secondary window's transaction is still active until app exit cleanup runs.
+            let secondary_in_tx = select_in_transaction(
+                &state,
+                secondary_tx,
+                "SELECT id FROM items".to_string(),
+                vec![],
+            )
+            .await
+            .unwrap();
+            assert_eq!(secondary_in_tx.len(), 1);
+
+            // App exit rolls back every remaining transaction across all owners.
+            let cleaned_all = rollback_all_transactions(&state).await;
+            assert_eq!(cleaned_all, 1);
+            assert!(state.connections.lock().await.is_empty());
+
+            let secondary_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM items")
+                .fetch_one(&secondary_pool)
+                .await
+                .unwrap();
+            assert_eq!(secondary_count, 0);
+
+            main_pool.close().await;
+            secondary_pool.close().await;
+        });
+    }
+
+    #[test]
+    fn binds_and_queries_byte_arrays_as_real_sqlite_blob() {
+        tauri::async_runtime::block_on(async {
+            let tmp = TempDbFile::new("blob-binding");
+            let pool = tmp.pool(2).await;
+            let state = SqliteTxState::new();
+
+            pool.execute("CREATE TABLE blob_samples (id INTEGER PRIMARY KEY AUTOINCREMENT, payload BLOB NOT NULL)")
+                .await
+                .unwrap();
+
+            let tx_id = begin_transaction(&pool, &state).await.unwrap();
+            execute_in_transaction(
+                &state,
+                tx_id,
+                "INSERT INTO blob_samples (payload) VALUES ($1)".to_string(),
+                vec![json!([0, 127, 255])],
+            )
+            .await
+            .unwrap();
+            commit_transaction(&state, tx_id).await.unwrap();
+
+            // Verify storage class via SQLite typeof() and hex(), and verify binary equality binding on SELECT.
+            let select_tx = begin_transaction(&pool, &state).await.unwrap();
+            let rows = select_in_transaction(
+                &state,
+                select_tx,
+                "SELECT typeof(payload) AS col_type, hex(payload) AS col_hex, payload FROM blob_samples WHERE payload = $1"
+                    .to_string(),
+                vec![json!([0, 127, 255])],
+            )
+            .await
+            .unwrap();
+            commit_transaction(&state, select_tx).await.unwrap();
+
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].get("col_type"), Some(&json!("blob")));
+            assert_eq!(rows[0].get("col_hex"), Some(&json!("007FFF")));
+            assert_eq!(rows[0].get("payload"), Some(&json!([0, 127, 255])));
 
             pool.close().await;
         });

@@ -12,9 +12,11 @@
     "lint:css:unused": "node scripts/check-unused-css.mjs",
     "lint:hooks": "biome lint src",
     "lint:unused": "knip",
-    "check": "npm run typecheck && npm run lint:boundaries && npm run lint:css && npm run lint:css:unused && npm run lint:hooks && npm run lint:unused",
+    "lint:guardrails": "node scripts/check-guardrails.mjs",
+    "check": "npm run typecheck && npm run lint:boundaries && npm run lint:css && npm run lint:css:unused && npm run lint:hooks && npm run lint:unused && npm run lint:guardrails",
     "check:rust": "cargo check --manifest-path src-tauri/Cargo.toml",
     "test": "vitest run",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test:watch": "vitest",
     "tauri": "tauri"
   },

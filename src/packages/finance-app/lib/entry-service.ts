@@ -5,7 +5,6 @@ import {
 } from "../../database";
 import {
   assertBankAccountForUser,
-  assertOptionalLinkedEntityForUser,
   ENTRY_SELECT_COLUMNS,
   type EntryRow,
   findEntryByIdForUser,
@@ -16,6 +15,7 @@ import {
   assertValidIsoDate,
   getFinancialMonthWindow,
 } from "./financial-month";
+import { assertOptionalLinkedEntityForUser } from "./linked-entity-helpers";
 import { normalizePtBrText } from "./pt-br-text";
 import type {
   App,
@@ -27,14 +27,14 @@ import type {
   User,
 } from "./types";
 
-const ARCHIVED_ENTRY_ACCOUNT_MESSAGE =
+export const ARCHIVED_ENTRY_ACCOUNT_MESSAGE =
   "Não é possível registrar Lançamentos em uma Conta Bancária arquivada.";
 
 function entryNotFoundError(): AppError {
   return new AppError("NOT_FOUND", "Lançamento não encontrado.");
 }
 
-function validateEntryFields(input: CreateEntryInput | UpdateEntryInput): {
+export function validateEntryFields(input: CreateEntryInput | UpdateEntryInput): {
   readonly bankAccountId: string;
   readonly amountCents: number;
   readonly occurredOn: string;
