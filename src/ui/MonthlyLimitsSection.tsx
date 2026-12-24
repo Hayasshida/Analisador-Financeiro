@@ -12,14 +12,16 @@ import {
   formatCentsForInput,
   parsePositiveBrlCents,
 } from "./brl";
+import { ConfirmDeleteBar } from "./ConfirmDeleteBar";
 import { getTodayIsoDate, tryGetFinancialMonthWindow } from "./dates";
 import { getErrorMessage } from "./error-message";
 import { FinancialMonthNavigator } from "./FinancialMonthNavigator";
 import { MONTHLY_LIMIT_STATUS_LABELS } from "./goal-labels";
 import { GoalProgressBar } from "./GoalProgressBar";
 import { formatPercentPtBr } from "./percent";
+import { usePanelAction } from "./use-panel-action";
 
-type PendingAction = "idle" | "saving-form" | "deleting";
+type MonthlyLimitAction = "saving-form" | "deleting";
 
 interface MonthlyLimitFormValues {
   readonly name: string;
@@ -66,11 +68,15 @@ export function MonthlyLimitsSection({
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null,
   );
-  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  const isBusy = pendingAction !== "idle";
+  const {
+    pendingAction,
+    isBusy,
+    errorMessage,
+    successMessage,
+    setErrorMessage,
+    clearFeedback,
+    runAction,
+  } = usePanelAction<MonthlyLimitAction>();
 
   const categoryNameById = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
@@ -131,39 +137,17 @@ export function MonthlyLimitsSection({
       personId: goal.personId ?? "",
     });
     setConfirmingDeleteId(null);
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
   }
 
   function handleCancelEdit() {
     resetForm();
-    setErrorMessage(null);
-    setSuccessMessage(null);
-  }
-
-  async function runMutation(
-    actionKind: Exclude<PendingAction, "idle">,
-    action: () => Promise<void>,
-    message: string,
-  ) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setPendingAction(actionKind);
-    try {
-      await action();
-      setReloadTick((current) => current + 1);
-      setSuccessMessage(message);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setPendingAction("idle");
-    }
+    clearFeedback();
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
 
     const targetCents = parsePositiveBrlCents(formValues.targetInput);
     if (targetCents === null) {
@@ -181,7 +165,7 @@ export function MonthlyLimitsSection({
     };
 
     const isEditing = editingGoalId !== null;
-    await runMutation(
+    await runAction(
       "saving-form",
       async () => {
         if (isEditing) {
@@ -189,28 +173,37 @@ export function MonthlyLimitsSection({
         } else {
           await app.goals.createMonthlyLimit(payload);
         }
-        resetForm();
       },
-      isEditing
-        ? "Limite de Gasto Mensal atualizado com sucesso."
-        : "Limite de Gasto Mensal criado com sucesso.",
+      {
+        successMessage: isEditing
+          ? "Limite de Gasto Mensal atualizado com sucesso."
+          : "Limite de Gasto Mensal criado com sucesso.",
+        onSuccess: () => {
+          resetForm();
+          setReloadTick((current) => current + 1);
+        },
+      },
     );
   }
 
   async function handleConfirmDelete(goal: MonthlyLimitProgress) {
-    await runMutation(
+    await runAction(
       "deleting",
       async () => {
-        try {
-          await app.goals.delete(goal.id);
+        await app.goals.delete(goal.id);
+      },
+      {
+        successMessage: "Meta excluída com sucesso.",
+        onSuccess: () => {
           if (editingGoalId === goal.id) {
             resetForm();
           }
-        } finally {
+          setReloadTick((current) => current + 1);
+        },
+        onFinally: () => {
           setConfirmingDeleteId(null);
-        }
+        },
       },
-      "Meta excluída com sucesso.",
     );
   }
 
@@ -471,33 +464,16 @@ export function MonthlyLimitsSection({
                   </dl>
 
                   {confirmingDeleteId === goal.id && (
-                    <div className="confirm-delete-bar">
-                      <span>
-                        Excluir o <strong>Limite de Gasto Mensal</strong>{" "}
-                        <strong>{goal.name}</strong>? Seus Lançamentos não serão
-                        afetados.
-                      </span>
-                      <div className="entity-actions">
-                        <button
-                          type="button"
-                          className="danger-button"
-                          onClick={() => handleConfirmDelete(goal)}
-                          disabled={isBusy}
-                        >
-                          {pendingAction === "deleting"
-                            ? "Excluindo..."
-                            : "Confirmar exclusão"}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          onClick={() => setConfirmingDeleteId(null)}
-                          disabled={isBusy}
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-                    </div>
+                    <ConfirmDeleteBar
+                      disabled={isBusy}
+                      deleting={pendingAction === "deleting"}
+                      onConfirm={() => handleConfirmDelete(goal)}
+                      onCancel={() => setConfirmingDeleteId(null)}
+                    >
+                      Excluir o <strong>Limite de Gasto Mensal</strong>{" "}
+                      <strong>{goal.name}</strong>? Seus Lançamentos não serão
+                      afetados.
+                    </ConfirmDeleteBar>
                   )}
                 </li>
               );

@@ -6,7 +6,8 @@ import {
   type FormEvent,
 } from "react";
 import type { App, DeletionImpact } from "../packages/finance-app";
-import { getErrorMessage } from "./error-message";
+import { ConfirmDeleteBar } from "./ConfirmDeleteBar";
+import { usePanelAction } from "./use-panel-action";
 
 interface NamedEntity {
   readonly id: string;
@@ -44,7 +45,7 @@ interface PendingDelete {
   readonly impact: DeletionImpact;
 }
 
-type PendingAction = "idle" | "saving" | "loading-impact" | "deleting";
+type NamedEntityAction = "saving" | "loading-impact" | "deleting";
 
 const PEOPLE_COPY: NamedEntityCopy = {
   headingId: "people-section-heading",
@@ -109,15 +110,23 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
     null,
   );
   const impactRequestIdRef = useRef(0);
-  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  const isBusy = pendingAction !== "idle";
+  const {
+    pendingAction,
+    isBusy,
+    errorMessage,
+    successMessage,
+    clearFeedback,
+    runAction,
+  } = usePanelAction<NamedEntityAction>();
 
   const resetForm = useCallback(() => {
     setEditingId(null);
     setNameInput("");
+  }, []);
+
+  const clearPendingDelete = useCallback(() => {
+    impactRequestIdRef.current += 1;
+    setPendingDelete(null);
   }, []);
 
   useEffect(() => {
@@ -125,15 +134,13 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
     setItems([]);
     setHasLoaded(false);
     resetForm();
-    impactRequestIdRef.current += 1;
-    setPendingDelete(null);
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearPendingDelete();
+    clearFeedback();
 
     return () => {
       impactRequestIdRef.current += 1;
     };
-  }, [service, resetForm]);
+  }, [service, resetForm, clearPendingDelete, clearFeedback]);
 
   useEffect(() => {
     let active = true;
@@ -163,55 +170,41 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
   function startEditing(item: NamedEntity) {
     setEditingId(item.id);
     setNameInput(item.name);
-    impactRequestIdRef.current += 1;
-    setPendingDelete(null);
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearPendingDelete();
+    clearFeedback();
   }
 
   function handleCancelEdit() {
     resetForm();
-    setErrorMessage(null);
-    setSuccessMessage(null);
-  }
-
-  async function runAction(
-    actionKind: Exclude<PendingAction, "idle">,
-    action: () => Promise<void>,
-  ) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setPendingAction(actionKind);
-    try {
-      await action();
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setPendingAction("idle");
-    }
+    clearFeedback();
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const isEditing = editingId !== null;
-    await runAction("saving", async () => {
-      if (isEditing) {
-        await service.update(editingId, { name: nameInput });
-      } else {
-        await service.create({ name: nameInput });
-      }
-      setReloadTick((current) => current + 1);
-      resetForm();
-      impactRequestIdRef.current += 1;
-      setPendingDelete(null);
-      setSuccessMessage(isEditing ? copy.updatedMessage : copy.createdMessage);
-    });
+    await runAction(
+      "saving",
+      async () => {
+        if (isEditing) {
+          await service.update(editingId, { name: nameInput });
+        } else {
+          await service.create({ name: nameInput });
+        }
+      },
+      {
+        successMessage: isEditing ? copy.updatedMessage : copy.createdMessage,
+        onSuccess: () => {
+          setReloadTick((current) => current + 1);
+          resetForm();
+          clearPendingDelete();
+        },
+      },
+    );
   }
 
   async function handleRequestDelete(item: NamedEntity) {
-    impactRequestIdRef.current += 1;
+    clearPendingDelete();
     const requestId = impactRequestIdRef.current;
-    setPendingDelete(null);
     await runAction("loading-impact", async () => {
       const impact = await service.getDeleteImpact(item.id);
       if (impactRequestIdRef.current === requestId) {
@@ -221,16 +214,22 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
   }
 
   async function handleConfirmDelete(item: NamedEntity) {
-    await runAction("deleting", async () => {
-      await service.delete(item.id);
-      setReloadTick((current) => current + 1);
-      impactRequestIdRef.current += 1;
-      setPendingDelete(null);
-      if (editingId === item.id) {
-        resetForm();
-      }
-      setSuccessMessage(copy.deletedMessage);
-    });
+    await runAction(
+      "deleting",
+      async () => {
+        await service.delete(item.id);
+      },
+      {
+        successMessage: copy.deletedMessage,
+        onSuccess: () => {
+          setReloadTick((current) => current + 1);
+          if (editingId === item.id) {
+            resetForm();
+          }
+        },
+        onFinally: clearPendingDelete,
+      },
+    );
   }
 
   return (
@@ -332,41 +331,19 @@ function NamedEntitySection({ service, copy }: NamedEntitySectionProps) {
                   </div>
 
                   {deleteState && (
-                    <div className="confirm-delete-bar">
-                      <span>
-                        Excluir <strong>{item.name}</strong>? Impacto:{" "}
-                        <strong>
-                          {formatImpactCounts(deleteState.impact)}
-                        </strong>{" "}
-                        vinculados.{" "}
-                        {hasLinkedRecords
-                          ? copy.unlinkedDescription
-                          : "Nenhum Lançamento ou Meta será afetado."}
-                      </span>
-                      <div className="entity-actions">
-                        <button
-                          type="button"
-                          className="danger-button"
-                          onClick={() => handleConfirmDelete(item)}
-                          disabled={isBusy}
-                        >
-                          {pendingAction === "deleting"
-                            ? "Excluindo..."
-                            : "Confirmar exclusão"}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          onClick={() => {
-                            impactRequestIdRef.current += 1;
-                            setPendingDelete(null);
-                          }}
-                          disabled={isBusy}
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-                    </div>
+                    <ConfirmDeleteBar
+                      disabled={isBusy}
+                      deleting={pendingAction === "deleting"}
+                      onConfirm={() => handleConfirmDelete(item)}
+                      onCancel={clearPendingDelete}
+                    >
+                      Excluir <strong>{item.name}</strong>? Impacto:{" "}
+                      <strong>{formatImpactCounts(deleteState.impact)}</strong>{" "}
+                      vinculados.{" "}
+                      {hasLinkedRecords
+                        ? copy.unlinkedDescription
+                        : "Nenhum Lançamento ou Meta será afetado."}
+                    </ConfirmDeleteBar>
                   )}
                 </li>
               );

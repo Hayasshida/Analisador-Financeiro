@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { createMemoryFilePicker } from "../packages/file-picker/memory";
+import { createApp } from "../packages/finance-app";
 import { useTestDatabase } from "../test/test-db";
 import { loginAndWaitForShell, setupUiTest } from "../test/ui-helpers";
+import { AppRoot } from "./AppRoot";
 
 const createTestDb = useTestDatabase();
 
@@ -398,5 +408,133 @@ describe("Lançamentos UI", () => {
       await screen.findByText(/nenhum lançamento encontrado/i),
     ).toBeInTheDocument();
     expect(screen.queryByText("Gasto Secreto da Ana")).not.toBeInTheDocument();
+  });
+
+  it("keeps delete confirmation bar mounted showing 'Excluindo...' with disabled buttons while deleting a Lançamento and closes it in finally on both failure and success", async () => {
+    const db = createTestDb();
+    const baseApp = await createApp(db);
+
+    let releaseDeleteGate: (() => void) | null = null;
+    const gateNextDelete = () =>
+      new Promise<void>((resolve) => {
+        releaseDeleteGate = resolve;
+      });
+    let currentGate: Promise<void> | null = null;
+
+    const app = {
+      ...baseApp,
+      entries: {
+        ...baseApp.entries,
+        delete: async (id: string) => {
+          if (currentGate) {
+            await currentGate;
+          }
+          return baseApp.entries.delete(id);
+        },
+      },
+    };
+
+    const user = userEvent.setup();
+    render(<AppRoot app={app} filePicker={createMemoryFilePicker()} />);
+
+    await baseApp.auth.register({
+      name: "Ana Silva",
+      username: "ana",
+      password: "senha-forte-123",
+    });
+    await loginAndWaitForShell(user, "ana", "senha-forte-123");
+
+    const account = await baseApp.bankAccounts.create({
+      name: "Conta Principal",
+      accountType: "checking",
+    });
+    const entryToFail = await baseApp.entries.create({
+      bankAccountId: account.id,
+      amountCents: -4_500,
+      occurredOn: "2026-03-10",
+      description: "Lançamento com Erro",
+    });
+    await baseApp.entries.create({
+      bankAccountId: account.id,
+      amountCents: -8_000,
+      occurredOn: "2026-03-12",
+      description: "Lançamento para Excluir",
+    });
+
+    await user.click(screen.getByRole("button", { name: /^lançamentos$/i }));
+    const monthFilter = await screen.findByLabelText(/^mês financeiro$/i);
+    fireEvent.change(monthFilter, { target: { value: "2026-03" } });
+
+    const list = await screen.findByRole("list", {
+      name: /lista de lançamentos/i,
+    });
+    const failCard = (
+      await within(list).findByText("Lançamento com Erro")
+    ).closest("li")!;
+    const okCard = within(list)
+      .getByText("Lançamento para Excluir")
+      .closest("li")!;
+
+    // 1) Failure path: remove entry in storage so real delete rejects with NOT_FOUND
+    await user.click(within(failCard).getByRole("button", { name: /^excluir$/i }));
+    await baseApp.entries.delete(entryToFail.id);
+    currentGate = gateNextDelete();
+
+    await user.click(
+      within(failCard).getByRole("button", { name: /confirmar exclusão/i }),
+    );
+
+    const deletingBtnOnFail = await within(failCard).findByRole("button", {
+      name: /^excluindo\.\.\.$/i,
+    });
+    expect(deletingBtnOnFail).toBeDisabled();
+    expect(
+      within(failCard).getByRole("button", { name: /^cancelar$/i }),
+    ).toBeDisabled();
+
+    releaseDeleteGate!();
+    currentGate = null;
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /lançamento não encontrado/i,
+    );
+    await waitFor(() => {
+      expect(
+        within(failCard).queryByRole("button", {
+          name: /confirmar exclusão|excluindo\.\.\./i,
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(failCard).queryByRole("button", { name: /^cancelar$/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    // 2) Success path: confirm bar stays mounted with "Excluindo..." and closes after completion
+    await user.click(within(okCard).getByRole("button", { name: /^excluir$/i }));
+    currentGate = gateNextDelete();
+
+    await user.click(
+      within(okCard).getByRole("button", { name: /confirmar exclusão/i }),
+    );
+
+    const deletingBtnOnSuccess = await within(okCard).findByRole("button", {
+      name: /^excluindo\.\.\.$/i,
+    });
+    expect(deletingBtnOnSuccess).toBeDisabled();
+    expect(
+      within(okCard).getByRole("button", { name: /^cancelar$/i }),
+    ).toBeDisabled();
+
+    releaseDeleteGate!();
+    currentGate = null;
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      /lançamento excluído/i,
+    );
+    await waitFor(() => {
+      expect(
+        within(list).queryByText("Lançamento para Excluir"),
+      ).not.toBeInTheDocument();
+    });
   });
 });

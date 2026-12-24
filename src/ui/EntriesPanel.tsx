@@ -28,6 +28,7 @@ import {
   decodeTriStateFilter,
   UNASSIGNED_FILTER_VALUE,
 } from "./filter-values";
+import { usePanelAction } from "./use-panel-action";
 
 export interface EntriesInitialFilter {
   readonly referenceMonth?: string;
@@ -51,7 +52,7 @@ interface EntryFilterState {
   readonly search: string;
 }
 
-type PendingAction = "idle" | "saving-form" | "classifying" | "deleting";
+type EntryAction = "saving-form" | "classifying" | "deleting";
 
 function createInitialFormValues(defaultBankAccountId: string): EntryFormValues {
   return {
@@ -96,11 +97,15 @@ export function EntriesPanel({
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null,
   );
-  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  const isBusy = pendingAction !== "idle";
+  const {
+    pendingAction,
+    isBusy,
+    errorMessage,
+    successMessage,
+    setErrorMessage,
+    clearFeedback,
+    runAction,
+  } = usePanelAction<EntryAction>();
 
   const [filters, setFilters] = useState<EntryFilterState>(() => ({
     referenceMonth:
@@ -158,8 +163,7 @@ export function EntriesPanel({
     let active = true;
     setEditingEntry(null);
     setConfirmingDeleteId(null);
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
 
     Promise.all([
       app.bankAccounts.list({ status: "all" }),
@@ -193,7 +197,7 @@ export function EntriesPanel({
     return () => {
       active = false;
     };
-  }, [app]);
+  }, [app, clearFeedback]);
 
   // Single cancellation-safe source of truth for filtered Lançamentos
   useEffect(() => {
@@ -259,39 +263,17 @@ export function EntriesPanel({
       categoryId: entry.categoryId ?? "",
     });
     setConfirmingDeleteId(null);
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
   }
 
   function handleCancelEdit() {
     resetForm(defaultBankAccountId);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-  }
-
-  async function runEntryMutation(
-    actionKind: Exclude<PendingAction, "idle">,
-    action: () => Promise<void>,
-    message: string,
-  ) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setPendingAction(actionKind);
-    try {
-      await action();
-      setReloadTick((current) => current + 1);
-      setSuccessMessage(message);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setPendingAction("idle");
-    }
+    clearFeedback();
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
 
     const amountCents = parsePositiveBrlCents(formValues.amountInput);
     if (amountCents === null) {
@@ -314,7 +296,7 @@ export function EntriesPanel({
     };
 
     const isEditing = editingEntry !== null;
-    await runEntryMutation(
+    await runAction(
       "saving-form",
       async () => {
         const saved = isEditing
@@ -333,14 +315,19 @@ export function EntriesPanel({
         }
         resetForm(defaultBankAccountId);
       },
-      isEditing
-        ? "Lançamento atualizado com sucesso."
-        : "Lançamento registrado com sucesso.",
+      {
+        successMessage: isEditing
+          ? "Lançamento atualizado com sucesso."
+          : "Lançamento registrado com sucesso.",
+        onSuccess: () => {
+          setReloadTick((current) => current + 1);
+        },
+      },
     );
   }
 
   async function handleQuickClassify(entry: Entry, patch: ClassifyEntryInput) {
-    await runEntryMutation(
+    await runAction(
       "classifying",
       async () => {
         const updated = await app.entries.classify(entry.id, patch);
@@ -353,21 +340,33 @@ export function EntriesPanel({
           }));
         }
       },
-      "Classificação atualizada com sucesso.",
+      {
+        successMessage: "Classificação atualizada com sucesso.",
+        onSuccess: () => {
+          setReloadTick((current) => current + 1);
+        },
+      },
     );
   }
 
   async function handleConfirmDelete(entry: Entry) {
-    setConfirmingDeleteId(null);
-    await runEntryMutation(
+    await runAction(
       "deleting",
       async () => {
         await app.entries.delete(entry.id);
-        if (editingEntry?.id === entry.id) {
-          resetForm(defaultBankAccountId);
-        }
       },
-      "Lançamento excluído definitivamente.",
+      {
+        successMessage: "Lançamento excluído definitivamente.",
+        onSuccess: () => {
+          setReloadTick((current) => current + 1);
+          if (editingEntry?.id === entry.id) {
+            resetForm(defaultBankAccountId);
+          }
+        },
+        onFinally: () => {
+          setConfirmingDeleteId(null);
+        },
+      },
     );
   }
 
@@ -551,6 +550,7 @@ export function EntriesPanel({
                   people={people}
                   categories={categories}
                   busy={isBusy}
+                  deleting={pendingAction === "deleting"}
                   isConfirmingDelete={confirmingDeleteId === entry.id}
                   onQuickClassify={handleQuickClassify}
                   onEdit={startEditing}
