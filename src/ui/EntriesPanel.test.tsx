@@ -101,6 +101,12 @@ describe("Lançamentos UI", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       /lançamento registrado/i,
     );
+    const list = await screen.findByRole("list", {
+      name: /lista de lançamentos/i,
+    });
+    expect(
+      await within(list).findByText("Supermercado Central"),
+    ).toBeInTheDocument();
 
     // Create income of R$ 500,00
     await user.selectOptions(screen.getByLabelText(/^tipo$/i), "income");
@@ -117,10 +123,9 @@ describe("Lançamentos UI", () => {
       /lançamento registrado/i,
     );
 
-    const list = screen.getByRole("list", { name: /lista de lançamentos/i });
+    expect(await within(list).findByText("Freela Design")).toBeInTheDocument();
     expect(within(list).getByText("Supermercado Central")).toBeInTheDocument();
     expect(within(list).getByText("-R$ 150,50")).toBeInTheDocument();
-    expect(within(list).getByText("Freela Design")).toBeInTheDocument();
     expect(within(list).getByText("R$ 500,00")).toBeInTheDocument();
 
     // Navigate to Contas Bancárias and verify dynamic balance: 1000.00 - 150.50 + 500.00 = 1349.50
@@ -165,7 +170,9 @@ describe("Lançamentos UI", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       /lançamento atualizado/i,
     );
-    expect(within(entriesList).getByText("Supermercado Mês")).toBeInTheDocument();
+    expect(
+      await within(entriesList).findByText("Supermercado Mês"),
+    ).toBeInTheDocument();
     expect(within(entriesList).getByText("-R$ 200,00")).toBeInTheDocument();
 
     // Physically delete Freela Design with inline confirmation
@@ -182,9 +189,11 @@ describe("Lançamentos UI", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       /lançamento excluído/i,
     );
-    expect(
-      within(entriesList).queryByText("Freela Design"),
-    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(entriesList).queryByText("Freela Design"),
+      ).not.toBeInTheDocument();
+    });
 
     // Verify dynamic balance recalculated: 1000.00 - 200.00 = 800.00
     await user.click(
@@ -215,7 +224,12 @@ describe("Lançamentos UI", () => {
     await user.click(
       screen.getByRole("button", { name: /salvar alterações/i }),
     );
-    await screen.findByRole("status");
+    const profileSection = screen.getByRole("region", {
+      name: /^área do usuário$/i,
+    });
+    expect(
+      await within(profileSection).findByRole("status"),
+    ).toHaveTextContent(/dados do usuário atualizados com sucesso/i);
 
     // Seed entries spanning Mês Financeiro 2026-03 (10/03/2026..09/04/2026) and outside
     await app.entries.create({
@@ -272,10 +286,12 @@ describe("Lançamentos UI", () => {
     // Search pt-BR case-insensitive
     const searchInput = screen.getByLabelText(/buscar descrição/i);
     await user.type(searchInput, "café");
-    expect(await within(list).findByText("CAFÉ DA MANHÃ")).toBeInTheDocument();
-    expect(
-      within(list).queryByText("Padaria Pendente"),
-    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(list).getByText("CAFÉ DA MANHÃ")).toBeInTheDocument();
+      expect(
+        within(list).queryByText("Padaria Pendente"),
+      ).not.toBeInTheDocument();
+    });
 
     // Clear filters
     await user.click(screen.getByRole("button", { name: /limpar filtros/i }));
@@ -288,24 +304,32 @@ describe("Lançamentos UI", () => {
       screen.getByLabelText(/filtrar por conta bancária/i),
       card.id,
     );
-    expect(await within(list).findByText("Padaria Pendente")).toBeInTheDocument();
-    expect(within(list).queryByText("CAFÉ DA MANHÃ")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(list).getByText("Padaria Pendente")).toBeInTheDocument();
+      expect(within(list).queryByText("CAFÉ DA MANHÃ")).not.toBeInTheDocument();
+    });
 
     await user.click(screen.getByRole("button", { name: /limpar filtros/i }));
     await user.selectOptions(
       screen.getByLabelText(/filtrar por pessoa/i),
       joao.id,
     );
-    expect(await within(list).findByText("Salário Mensal")).toBeInTheDocument();
-    expect(within(list).queryByText("CAFÉ DA MANHÃ")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(list).getByText("Salário Mensal")).toBeInTheDocument();
+      expect(within(list).queryByText("CAFÉ DA MANHÃ")).not.toBeInTheDocument();
+    });
 
     await user.click(screen.getByRole("button", { name: /limpar filtros/i }));
     await user.selectOptions(
       screen.getByLabelText(/filtrar por categoria/i),
       alimentacao.id,
     );
-    expect(await within(list).findByText("CAFÉ DA MANHÃ")).toBeInTheDocument();
-    expect(within(list).queryByText("Salário Mensal")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(list).getByText("CAFÉ DA MANHÃ")).toBeInTheDocument();
+      expect(
+        within(list).queryByText("Salário Mensal"),
+      ).not.toBeInTheDocument();
+    });
 
     await user.click(screen.getByRole("button", { name: /limpar filtros/i }));
     expect(
@@ -317,10 +341,10 @@ describe("Lançamentos UI", () => {
       screen.getByLabelText(/classificação/i),
       "pending",
     );
-    expect(
-      await within(list).findByText("Padaria Pendente"),
-    ).toBeInTheDocument();
-    expect(within(list).queryByText("CAFÉ DA MANHÃ")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(list).getByText("Padaria Pendente")).toBeInTheDocument();
+      expect(within(list).queryByText("CAFÉ DA MANHÃ")).not.toBeInTheDocument();
+    });
 
     // Quick inline classification of Pessoa and Categoria removes item from pending list
     await user.selectOptions(
@@ -330,6 +354,11 @@ describe("Lançamentos UI", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       /classificação atualizada/i,
     );
+    await waitFor(() => {
+      expect(
+        screen.getByLabelText(/pessoa de padaria pendente/i),
+      ).toHaveValue(maria.id);
+    });
     // Still pending because Categoria is missing
     expect(within(list).getByText("Padaria Pendente")).toBeInTheDocument();
 
@@ -367,9 +396,19 @@ describe("Lançamentos UI", () => {
       screen.getByLabelText(/pessoa de padaria pendente/i),
       joao.id,
     );
-    expect(screen.getByLabelText(/^pessoa \(opcional\)$/i)).toHaveValue(
-      joao.id,
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      /classificação atualizada/i,
     );
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^pessoa \(opcional\)$/i)).toHaveValue(
+        joao.id,
+      );
+      expect(
+        screen.getByLabelText(/pessoa de padaria pendente/i),
+      ).toHaveValue(joao.id);
+    });
+    await user.clear(screen.getByLabelText(/^descrição$/i));
+    await user.type(screen.getByLabelText(/^descrição$/i), "Padaria Revisada");
     await user.click(
       screen.getByRole("button", { name: /salvar alterações/i }),
     );
@@ -377,7 +416,10 @@ describe("Lançamentos UI", () => {
       /lançamento atualizado/i,
     );
     expect(
-      screen.getByLabelText(/pessoa de padaria pendente/i),
+      await within(reloadedList).findByText("Padaria Revisada"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/pessoa de padaria revisada/i),
     ).toHaveValue(joao.id);
   });
 
