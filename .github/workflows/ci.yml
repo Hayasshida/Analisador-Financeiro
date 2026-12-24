@@ -21,7 +21,7 @@ jobs:
       - run: npm run build
 
   rust-tauri:
-    name: Rust & Tauri Check
+    name: Rust & Tauri Check & Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,3 +48,5 @@ jobs:
         run: mkdir -p dist
       - name: Check Rust crate
         run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Run Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
