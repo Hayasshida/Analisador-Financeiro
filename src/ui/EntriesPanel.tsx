@@ -298,28 +298,29 @@ export function EntriesPanel({
     const isEditing = editingEntry !== null;
     await runAction(
       "saving-form",
-      async () => {
-        const saved = isEditing
-          ? await app.entries.update(editingEntry.id, payload)
-          : await app.entries.create(payload);
-
-        const savedMonth = getReferenceMonthForDate(
-          saved.occurredOn,
-          user.financialMonthStartDay,
-        );
-        if (
-          filters.referenceMonth !== "" &&
-          savedMonth !== filters.referenceMonth
-        ) {
-          setFilters((current) => ({ ...current, referenceMonth: savedMonth }));
-        }
-        resetForm(defaultBankAccountId);
-      },
+      () =>
+        isEditing
+          ? app.entries.update(editingEntry.id, payload)
+          : app.entries.create(payload),
       {
         successMessage: isEditing
           ? "Lançamento atualizado com sucesso."
           : "Lançamento registrado com sucesso.",
-        onSuccess: () => {
+        onSuccess: (saved) => {
+          const savedMonth = getReferenceMonthForDate(
+            saved.occurredOn,
+            user.financialMonthStartDay,
+          );
+          if (
+            filters.referenceMonth !== "" &&
+            savedMonth !== filters.referenceMonth
+          ) {
+            setFilters((current) => ({
+              ...current,
+              referenceMonth: savedMonth,
+            }));
+          }
+          resetForm(defaultBankAccountId);
           setReloadTick((current) => current + 1);
         },
       },
@@ -329,20 +330,18 @@ export function EntriesPanel({
   async function handleQuickClassify(entry: Entry, patch: ClassifyEntryInput) {
     await runAction(
       "classifying",
-      async () => {
-        const updated = await app.entries.classify(entry.id, patch);
-        if (editingEntry?.id === entry.id) {
-          setEditingEntry(updated);
-          setFormValues((current) => ({
-            ...current,
-            personId: updated.personId ?? "",
-            categoryId: updated.categoryId ?? "",
-          }));
-        }
-      },
+      () => app.entries.classify(entry.id, patch),
       {
         successMessage: "Classificação atualizada com sucesso.",
-        onSuccess: () => {
+        onSuccess: (updated) => {
+          if (editingEntry?.id === entry.id) {
+            setEditingEntry(updated);
+            setFormValues((current) => ({
+              ...current,
+              personId: updated.personId ?? "",
+              categoryId: updated.categoryId ?? "",
+            }));
+          }
           setReloadTick((current) => current + 1);
         },
       },

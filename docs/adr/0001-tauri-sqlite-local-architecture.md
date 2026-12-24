@@ -16,7 +16,7 @@ We will build the application as a standalone local desktop executable using Tau
 
 `@tauri-apps/plugin-sql` dispatches every JavaScript `execute` and `select` call against a pooled `sqlx::SqlitePool` without pinning a connection across calls. As a result, issuing `BEGIN IMMEDIATE`, intermediate statements, and `COMMIT`/`ROLLBACK` from TypeScript through `plugin-sql` is unsafe under connection pooling: statements can land on different connections, breaking atomicity or leaving uncommitted locks open.
 
-To preserve atomic multi-statement SQLite transactions while keeping all business logic in TypeScript, we permit a narrow Rust transport layer in `src-tauri/src/sqlite_tx.rs` (wired in `src-tauri/src/lib.rs`) that borrows the plugin's `DbInstances` pool and exposes five low-level commands (`sql_tx_begin`, `sql_tx_execute`, `sql_tx_select`, `sql_tx_commit`, `sql_tx_rollback`) backed by a pinned `sqlx::pool::PoolConnection<Sqlite>` per active transaction.
+To preserve atomic multi-statement SQLite transactions while keeping all business logic in TypeScript, we permit a narrow Rust transport layer in `src-tauri/src/sqlite_tx.rs` (wired in `src-tauri/src/lib.rs`) that borrows the plugin's `DbInstances` pool and exposes five low-level commands (`sql_tx_begin`, `sql_tx_execute`, `sql_tx_select`, `sql_tx_commit`, `sql_tx_rollback`) backed by a pinned `sqlx::pool::PoolConnection<Sqlite>` per active transaction. Standalone statements carrying `Uint8Array` parameters also reuse this `sql_tx_*` transport so SQLite binds byte arrays as real `BLOB` values identically inside and outside explicit transactions (avoiding `tauri-plugin-sql`'s JSON `TEXT` fallback).
 
 ### Constraints & Operational Consequences
 

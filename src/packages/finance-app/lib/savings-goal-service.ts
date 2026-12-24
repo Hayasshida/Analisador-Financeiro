@@ -76,7 +76,7 @@ function contributionNotFoundError(): AppError {
   return new AppError("NOT_FOUND", "Aporte não encontrado.");
 }
 
-function validateSavingsGoalFields(
+export function validateSavingsGoalFields(
   input: CreateSavingsGoalInput | UpdateSavingsGoalInput,
 ): {
   readonly name: string;
@@ -105,7 +105,7 @@ function validateSavingsGoalFields(
   };
 }
 
-function validateContributionFields(input: CreateGoalContributionInput): {
+export function validateContributionFields(input: CreateGoalContributionInput): {
   readonly amountCents: number;
   readonly contributedOn: string;
   readonly note: string | null;

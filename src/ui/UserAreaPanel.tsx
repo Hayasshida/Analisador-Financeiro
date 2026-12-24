@@ -6,7 +6,7 @@ import {
   getCurrentReferenceMonth,
   tryGetFinancialMonthWindow,
 } from "./dates";
-import { getErrorMessage } from "./error-message";
+import { usePanelAction } from "./use-panel-action";
 
 interface UserAreaPanelProps {
   readonly app: App;
@@ -30,9 +30,14 @@ function UserProfileForm({ app, user, onUserUpdated }: UserAreaPanelProps) {
   const [startDayInput, setStartDayInput] = useState(
     String(user.financialMonthStartDay),
   );
-  const [saving, setSaving] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const {
+    isBusy: saving,
+    errorMessage,
+    successMessage,
+    setErrorMessage,
+    clearFeedback,
+    runAction,
+  } = usePanelAction<"saving">();
 
   const previewWindow = tryGetFinancialMonthWindow(
     getCurrentReferenceMonth(),
@@ -41,8 +46,7 @@ function UserProfileForm({ app, user, onUserUpdated }: UserAreaPanelProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
 
     const parsedIncome = parseOptionalNonNegativeBrlCents(incomeInput);
     if (!parsedIncome.ok) {
@@ -54,23 +58,24 @@ function UserProfileForm({ app, user, onUserUpdated }: UserAreaPanelProps) {
 
     const startDay = parseIntegerInput(startDayInput);
 
-    setSaving(true);
-    try {
-      const updated = await app.user.updateProfile({
-        name,
-        expectedMonthlyIncomeCents: parsedIncome.value,
-        financialMonthStartDay: startDay,
-      });
-      setName(updated.name);
-      setIncomeInput(formatCentsForInput(updated.expectedMonthlyIncomeCents));
-      setStartDayInput(String(updated.financialMonthStartDay));
-      onUserUpdated(updated);
-      setSuccessMessage("Dados do Usuário atualizados com sucesso.");
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setSaving(false);
-    }
+    await runAction(
+      "saving",
+      () =>
+        app.user.updateProfile({
+          name,
+          expectedMonthlyIncomeCents: parsedIncome.value,
+          financialMonthStartDay: startDay,
+        }),
+      {
+        successMessage: "Dados do Usuário atualizados com sucesso.",
+        onSuccess: (updated) => {
+          setName(updated.name);
+          setIncomeInput(formatCentsForInput(updated.expectedMonthlyIncomeCents));
+          setStartDayInput(String(updated.financialMonthStartDay));
+          onUserUpdated(updated);
+        },
+      },
+    );
   }
 
   return (
@@ -174,35 +179,40 @@ function ChangePasswordForm({ app }: { readonly app: App }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const {
+    isBusy: saving,
+    errorMessage,
+    successMessage,
+    setErrorMessage,
+    clearFeedback,
+    runAction,
+  } = usePanelAction<"saving">();
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
 
     if (newPassword !== confirmPassword) {
       setErrorMessage("A nova senha e a confirmação não coincidem.");
       return;
     }
 
-    setSaving(true);
-    try {
-      await app.user.changePassword({
-        currentPassword,
-        newPassword,
-      });
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setSuccessMessage("Senha alterada com sucesso.");
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setSaving(false);
-    }
+    await runAction(
+      "saving",
+      () =>
+        app.user.changePassword({
+          currentPassword,
+          newPassword,
+        }),
+      {
+        successMessage: "Senha alterada com sucesso.",
+        onSuccess: () => {
+          setCurrentPassword("");
+          setNewPassword("");
+          setConfirmPassword("");
+        },
+      },
+    );
   }
 
   return (

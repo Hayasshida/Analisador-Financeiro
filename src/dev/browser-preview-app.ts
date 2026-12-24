@@ -1,12 +1,9 @@
 import {
   AppError,
-  BANK_ACCOUNT_TYPES,
   getFinancialMonthWindow,
-  getReferenceMonthForDate,
   shiftReferenceMonth,
   type App,
   type BankAccount,
-  type BankAccountType,
   type Category,
   type DashboardSummary,
   type Entry,
@@ -17,227 +14,48 @@ import {
   type User,
 } from "../packages/finance-app";
 import {
+  ARCHIVED_ENTRY_ACCOUNT_MESSAGE,
+  assertValidExpectedMonthlyIncomeCents,
   assertValidFinancialMonthStartDay,
-  assertValidIsoDate,
   compareByNamePtBr,
   DEFAULT_CATEGORIES,
   MIN_PASSWORD_LENGTH,
   normalizePtBrText,
   roundPercentOneDecimal,
-} from "../packages/finance-app/helpers";
-import { getTodayIsoDate } from "../ui/dates";
+  validateBankAccountFields,
+  validateContributionFields,
+  validateEntryFields,
+  validateMonthlyLimitFields,
+  validateSavingsGoalFields,
+} from "../packages/finance-app/domain-rules";
+import {
+  createBrowserPreviewSeed,
+  type PreviewAccountRecord,
+  type PreviewUserRecord,
+} from "./browser-preview-seed";
 
-const ARCHIVED_ENTRY_ACCOUNT_MESSAGE =
-  "Não é possível registrar Lançamentos em uma Conta Bancária arquivada.";
-
-function compareEntriesDesc(a: Entry, b: Entry): number {
-  const byDate = b.occurredOn.localeCompare(a.occurredOn);
-  if (byDate !== 0) {
-    return byDate;
-  }
-  const byCreatedAt = b.createdAt.localeCompare(a.createdAt);
-  if (byCreatedAt !== 0) {
-    return byCreatedAt;
-  }
-  return b.id.localeCompare(a.id);
-}
-
-function compareContributionsDesc(
-  a: GoalContribution,
-  b: GoalContribution,
-): number {
-  const byDate = b.contributedOn.localeCompare(a.contributedOn);
-  if (byDate !== 0) {
-    return byDate;
-  }
-  const byCreatedAt = b.createdAt.localeCompare(a.createdAt);
-  if (byCreatedAt !== 0) {
-    return byCreatedAt;
-  }
-  return b.id.localeCompare(a.id);
-}
-
-function validateMonthlyLimitFields(input: {
-  readonly name: string;
-  readonly targetCents: number;
-  readonly categoryId?: string | null;
-  readonly personId?: string | null;
-}): {
-  readonly name: string;
-  readonly targetCents: number;
-  readonly categoryId: string | null;
-  readonly personId: string | null;
-} {
-  const name = input.name.trim();
-  if (!name) {
-    throw new AppError("VALIDATION_ERROR", "Informe o nome da Meta.");
-  }
-  if (!Number.isSafeInteger(input.targetCents) || input.targetCents <= 0) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Informe um valor limite válido maior que R$ 0,00.",
-    );
-  }
-  return {
-    name,
-    targetCents: input.targetCents,
-    categoryId: input.categoryId ?? null,
-    personId: input.personId ?? null,
+function compareDatedRecordsDesc<
+  T extends { readonly createdAt: string; readonly id: string },
+>(getDate: (item: T) => string): (a: T, b: T) => number {
+  return (a, b) => {
+    const byDate = getDate(b).localeCompare(getDate(a));
+    if (byDate !== 0) {
+      return byDate;
+    }
+    const byCreatedAt = b.createdAt.localeCompare(a.createdAt);
+    if (byCreatedAt !== 0) {
+      return byCreatedAt;
+    }
+    return b.id.localeCompare(a.id);
   };
 }
 
-function validateSavingsGoalFields(input: {
-  readonly name: string;
-  readonly targetCents: number;
-  readonly deadlineOn?: string | null;
-}): {
-  readonly name: string;
-  readonly targetCents: number;
-  readonly deadlineOn: string | null;
-} {
-  const name = input.name.trim();
-  if (!name) {
-    throw new AppError("VALIDATION_ERROR", "Informe o nome da Meta.");
-  }
-  if (!Number.isSafeInteger(input.targetCents) || input.targetCents <= 0) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Informe um valor-alvo válido maior que R$ 0,00.",
-    );
-  }
-  const rawDeadline = input.deadlineOn?.trim() ?? "";
-  const deadlineOn = rawDeadline ? assertValidIsoDate(rawDeadline) : null;
-  return {
-    name,
-    targetCents: input.targetCents,
-    deadlineOn,
-  };
-}
-
-function validateContributionFields(input: {
-  readonly amountCents: number;
-  readonly contributedOn: string;
-  readonly note?: string | null;
-}): {
-  readonly amountCents: number;
-  readonly contributedOn: string;
-  readonly note: string | null;
-} {
-  if (!Number.isSafeInteger(input.amountCents) || input.amountCents <= 0) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Informe um valor de Aporte válido maior que R$ 0,00.",
-    );
-  }
-  const contributedOn = assertValidIsoDate(input.contributedOn.trim());
-  const trimmedNote = input.note?.trim() ?? "";
-  return {
-    amountCents: input.amountCents,
-    contributedOn,
-    note: trimmedNote || null,
-  };
-}
-
-function validateEntryFields(input: {
-  readonly bankAccountId: string;
-  readonly amountCents: number;
-  readonly occurredOn: string;
-  readonly description: string;
-  readonly personId?: string | null;
-  readonly categoryId?: string | null;
-}): {
-  readonly bankAccountId: string;
-  readonly amountCents: number;
-  readonly occurredOn: string;
-  readonly description: string;
-  readonly personId: string | null;
-  readonly categoryId: string | null;
-} {
-  const bankAccountId = input.bankAccountId.trim();
-  if (!bankAccountId) {
-    throw new AppError("VALIDATION_ERROR", "Selecione uma Conta Bancária.");
-  }
-  if (!Number.isSafeInteger(input.amountCents) || input.amountCents === 0) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Informe um valor válido diferente de R$ 0,00.",
-    );
-  }
-  const occurredOn = assertValidIsoDate(input.occurredOn.trim());
-  const description = input.description.trim();
-  if (!description) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Informe a descrição do Lançamento.",
-    );
-  }
-  return {
-    bankAccountId,
-    amountCents: input.amountCents,
-    occurredOn,
-    description,
-    personId: input.personId ?? null,
-    categoryId: input.categoryId ?? null,
-  };
-}
-
-interface PreviewUserRecord {
-  user: User;
-  password: string | null;
-}
-
-const VALID_BANK_ACCOUNT_TYPES = new Set<string>(BANK_ACCOUNT_TYPES);
-
-function validateBankAccountFields(input: {
-  readonly name: string;
-  readonly institution?: string | null;
-  readonly accountType: BankAccountType;
-  readonly initialBalanceCents: number;
-}): {
-  readonly name: string;
-  readonly institution: string | null;
-  readonly accountType: BankAccountType;
-  readonly initialBalanceCents: number;
-} {
-  const name = input.name.trim();
-  if (!name) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Informe o nome da Conta Bancária.",
-    );
-  }
-  if (!VALID_BANK_ACCOUNT_TYPES.has(input.accountType)) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Selecione um tipo de Conta Bancária válido.",
-    );
-  }
-  if (!Number.isSafeInteger(input.initialBalanceCents)) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Informe um saldo inicial válido em R$.",
-    );
-  }
-  return {
-    name,
-    institution: input.institution?.trim() || null,
-    accountType: input.accountType,
-    initialBalanceCents:
-      input.initialBalanceCents === 0 ? 0 : input.initialBalanceCents,
-  };
-}
-
-function assertValidExpectedMonthlyIncomeCents(value: number | null): void {
-  if (value === null) {
-    return;
-  }
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "Informe uma renda mensal esperada válida (maior ou igual a R$ 0,00).",
-    );
-  }
-}
+const compareEntriesDesc = compareDatedRecordsDesc<Entry>(
+  (entry) => entry.occurredOn,
+);
+const compareContributionsDesc = compareDatedRecordsDesc<GoalContribution>(
+  (contribution) => contribution.contributedOn,
+);
 
 function compareBreakdownDesc(
   a: { readonly totalCents: number; readonly label: string },
@@ -250,221 +68,16 @@ function compareBreakdownDesc(
 }
 
 export function createBrowserPreviewApp(): App {
-  const nowIso = new Date().toISOString();
-  const currentMonth = getReferenceMonthForDate(getTodayIsoDate(), 1);
-  const prevMonth1 = shiftReferenceMonth(currentMonth, -1);
-  const prevMonth2 = shiftReferenceMonth(currentMonth, -2);
-
-  const demoUser: User = {
-    id: "preview-user",
-    username: "demo",
-    name: "Ana Silva (Demo)",
-    expectedMonthlyIncomeCents: 650_000,
-    financialMonthStartDay: 1,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-  const users: PreviewUserRecord[] = [{ user: demoUser, password: null }];
-  let currentUserId: string | null = demoUser.id;
-  const seedUserId = demoUser.id;
-
-  let categories: Category[] = [
-    { id: "cat-1", userId: seedUserId, name: "Alimentação", createdAt: nowIso },
-    { id: "cat-2", userId: seedUserId, name: "Moradia", createdAt: nowIso },
-    { id: "cat-3", userId: seedUserId, name: "Transporte", createdAt: nowIso },
-    { id: "cat-4", userId: seedUserId, name: "Lazer", createdAt: nowIso },
-    { id: "cat-5", userId: seedUserId, name: "Salário", createdAt: nowIso },
-  ];
-  let people: Person[] = [
-    { id: "per-1", userId: seedUserId, name: "Ana", createdAt: nowIso },
-    { id: "per-2", userId: seedUserId, name: "João", createdAt: nowIso },
-  ];
-  let accounts: Omit<BankAccount, "currentBalanceCents">[] = [
-    {
-      id: "acc-1",
-      userId: seedUserId,
-      name: "Conta Corrente",
-      institution: "Itaú",
-      accountType: "checking",
-      initialBalanceCents: 250_000,
-      archivedAt: null,
-      createdAt: nowIso,
-    },
-    {
-      id: "acc-2",
-      userId: seedUserId,
-      name: "Cartão Nubank",
-      institution: "Nubank",
-      accountType: "credit_card",
-      initialBalanceCents: 0,
-      archivedAt: null,
-      createdAt: nowIso,
-    },
-  ];
-  let entries: Entry[] = [
-    {
-      id: "ent-1",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-1",
-      categoryId: "cat-5",
-      amountCents: 650_000,
-      occurredOn: `${currentMonth}-05`,
-      description: "Salário Mensal",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-2",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-1",
-      categoryId: "cat-2",
-      amountCents: -180_000,
-      occurredOn: `${currentMonth}-08`,
-      description: "Aluguel",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-3",
-      userId: seedUserId,
-      bankAccountId: "acc-2",
-      personId: "per-1",
-      categoryId: "cat-1",
-      amountCents: -85_000,
-      occurredOn: `${currentMonth}-10`,
-      description: "Supermercado",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-4",
-      userId: seedUserId,
-      bankAccountId: "acc-2",
-      personId: "per-2",
-      categoryId: "cat-4",
-      amountCents: -32_000,
-      occurredOn: `${currentMonth}-12`,
-      description: "Cinema e Jantar",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-5",
-      userId: seedUserId,
-      bankAccountId: "acc-2",
-      personId: null,
-      categoryId: null,
-      amountCents: -15_000,
-      occurredOn: `${currentMonth}-14`,
-      description: "Compra sem classificação",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-6",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-1",
-      categoryId: "cat-5",
-      amountCents: 620_000,
-      occurredOn: `${prevMonth1}-05`,
-      description: "Salário mês anterior",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-7",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-1",
-      categoryId: "cat-1",
-      amountCents: -240_000,
-      occurredOn: `${prevMonth1}-15`,
-      description: "Despesas mês anterior",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-8",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-1",
-      categoryId: "cat-5",
-      amountCents: 600_000,
-      occurredOn: `${prevMonth2}-05`,
-      description: "Salário 2 meses atrás",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "ent-9",
-      userId: seedUserId,
-      bankAccountId: "acc-1",
-      personId: "per-2",
-      categoryId: "cat-3",
-      amountCents: -195_000,
-      occurredOn: `${prevMonth2}-18`,
-      description: "Transporte 2 meses atrás",
-      source: "manual",
-      importKey: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-  ];
-  let monthlyLimits: MonthlyLimitGoal[] = [
-    {
-      id: "goal-1",
-      userId: seedUserId,
-      type: "monthly_limit",
-      name: "Limite Alimentação",
-      targetCents: 100_000,
-      categoryId: "cat-1",
-      personId: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-  ];
-  let savingsGoals: SavingsGoal[] = [
-    {
-      id: "goal-2",
-      userId: seedUserId,
-      type: "savings_goal",
-      name: "Reserva de Emergência",
-      targetCents: 1_000_000,
-      deadlineOn: "2027-12-31",
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-  ];
-  let contributions: GoalContribution[] = [
-    {
-      id: "con-1",
-      userId: seedUserId,
-      goalId: "goal-2",
-      amountCents: 350_000,
-      contributedOn: `${currentMonth}-06`,
-      note: "Aporte mensal (demo)",
-      createdAt: nowIso,
-    },
-  ];
+  const seed = createBrowserPreviewSeed();
+  const users: PreviewUserRecord[] = seed.users;
+  let currentUserId: string | null = seed.demoUser.id;
+  let categories: Category[] = seed.categories;
+  let people: Person[] = seed.people;
+  let accounts: PreviewAccountRecord[] = seed.accounts;
+  let entries: Entry[] = seed.entries;
+  let monthlyLimits: MonthlyLimitGoal[] = seed.monthlyLimits;
+  let savingsGoals: SavingsGoal[] = seed.savingsGoals;
+  let contributions: GoalContribution[] = seed.contributions;
 
   function getCurrentUserRecord(): PreviewUserRecord | null {
     if (!currentUserId) {
@@ -491,7 +104,7 @@ export function createBrowserPreviewApp(): App {
   function assertAccountOwnedByUser(
     accountId: string,
     userId: string,
-  ): Omit<BankAccount, "currentBalanceCents"> {
+  ): PreviewAccountRecord {
     const account = accounts.find(
       (candidate) => candidate.id === accountId && candidate.userId === userId,
     );
@@ -534,40 +147,23 @@ export function createBrowserPreviewApp(): App {
     }
   }
 
-  function requireMonthlyLimitOwnedByUser(
+  function requireGoalOwnedByUser<
+    TGoal extends MonthlyLimitGoal | SavingsGoal,
+  >(
+    expectedGoals: readonly TGoal[],
+    otherGoals: readonly (MonthlyLimitGoal | SavingsGoal)[],
     goalId: string,
     userId: string,
     mismatchMessage: string,
-  ): MonthlyLimitGoal {
-    const goal = monthlyLimits.find(
+  ): TGoal {
+    const goal = expectedGoals.find(
       (candidate) => candidate.id === goalId && candidate.userId === userId,
     );
     if (goal) {
       return goal;
     }
     if (
-      savingsGoals.some(
-        (candidate) => candidate.id === goalId && candidate.userId === userId,
-      )
-    ) {
-      throw new AppError("VALIDATION_ERROR", mismatchMessage);
-    }
-    throw new AppError("NOT_FOUND", "Meta não encontrada.");
-  }
-
-  function requireSavingsGoalOwnedByUser(
-    goalId: string,
-    userId: string,
-    mismatchMessage: string,
-  ): SavingsGoal {
-    const goal = savingsGoals.find(
-      (candidate) => candidate.id === goalId && candidate.userId === userId,
-    );
-    if (goal) {
-      return goal;
-    }
-    if (
-      monthlyLimits.some(
+      otherGoals.some(
         (candidate) => candidate.id === goalId && candidate.userId === userId,
       )
     ) {
@@ -705,9 +301,7 @@ export function createBrowserPreviewApp(): App {
     };
   }
 
-  function withBalance(
-    account: Omit<BankAccount, "currentBalanceCents">,
-  ): BankAccount {
+  function withBalance(account: PreviewAccountRecord): BankAccount {
     const delta = entries
       .filter(
         (entry) =>
@@ -782,7 +376,9 @@ export function createBrowserPreviewApp(): App {
     async updateMonthlyLimit(id, input) {
       const current = requireUser();
       const validated = validateMonthlyLimitFields(input);
-      const updated = requireMonthlyLimitOwnedByUser(
+      const updated = requireGoalOwnedByUser(
+        monthlyLimits,
+        savingsGoals,
         id,
         current.id,
         "A Meta informada não é um Limite de Gasto Mensal.",
@@ -844,7 +440,9 @@ export function createBrowserPreviewApp(): App {
     async updateSavingsGoal(id, input) {
       const current = requireUser();
       const validated = validateSavingsGoalFields(input);
-      const updated = requireSavingsGoalOwnedByUser(
+      const updated = requireGoalOwnedByUser(
+        savingsGoals,
+        monthlyLimits,
         id,
         current.id,
         "A Meta informada não é um Objetivo de Economia.",
@@ -881,7 +479,9 @@ export function createBrowserPreviewApp(): App {
     },
     async listContributions(goalId) {
       const current = requireUser();
-      requireSavingsGoalOwnedByUser(
+      requireGoalOwnedByUser(
+        savingsGoals,
+        monthlyLimits,
         goalId,
         current.id,
         "Aportes existem apenas para Objetivos de Economia.",
@@ -893,7 +493,9 @@ export function createBrowserPreviewApp(): App {
     async addContribution(goalId, input) {
       const current = requireUser();
       const validated = validateContributionFields(input);
-      requireSavingsGoalOwnedByUser(
+      requireGoalOwnedByUser(
+        savingsGoals,
+        monthlyLimits,
         goalId,
         current.id,
         "Aportes só podem ser registrados em Objetivos de Economia.",
@@ -1180,22 +782,24 @@ export function createBrowserPreviewApp(): App {
     entries: {
       async list(filter) {
         const current = requireUser();
+        const monthWindow =
+          filter?.referenceMonth !== undefined
+            ? getFinancialMonthWindow(
+                filter.referenceMonth,
+                current.financialMonthStartDay,
+              )
+            : null;
         return entries
           .filter((entry) => {
             if (entry.userId !== current.id) {
               return false;
             }
-            if (filter?.referenceMonth) {
-              const w = getFinancialMonthWindow(
-                filter.referenceMonth,
-                current.financialMonthStartDay,
-              );
-              if (
-                entry.occurredOn < w.startDate ||
-                entry.occurredOn > w.endDate
-              ) {
-                return false;
-              }
+            if (
+              monthWindow !== null &&
+              (entry.occurredOn < monthWindow.startDate ||
+                entry.occurredOn > monthWindow.endDate)
+            ) {
+              return false;
             }
             if (
               filter?.bankAccountId !== undefined &&

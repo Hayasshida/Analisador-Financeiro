@@ -57,7 +57,7 @@ function resolveMonthlyLimitStatus(
   return "ok";
 }
 
-function validateMonthlyLimitFields(
+export function validateMonthlyLimitFields(
   input: CreateMonthlyLimitInput | UpdateMonthlyLimitInput,
 ): {
   readonly name: string;
