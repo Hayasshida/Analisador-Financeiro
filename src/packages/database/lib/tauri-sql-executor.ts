@@ -11,7 +11,7 @@ const DEFAULT_DATABASE_PATH = "sqlite:analisador_financeiro.db";
 
 type TauriSqlParam = string | number | null | number[];
 
-function normalizeTauriTxParams(params: readonly SqlParam[]): TauriSqlParam[] {
+function normalizeTauriParams(params: readonly SqlParam[]): TauriSqlParam[] {
   return normalizeSqlParams(params).map((value) =>
     value instanceof Uint8Array ? Array.from(value) : value,
   );
@@ -28,7 +28,7 @@ export async function createTauriSqlExecutor(
   // across connections.
   const executor = createQueuedSqlExecutor({
     async executeRaw(sql, params = []): Promise<SqlExecuteResult> {
-      const result = await database.execute(sql, normalizeSqlParams(params));
+      const result = await database.execute(sql, normalizeTauriParams(params));
       return {
         rowsAffected: result.rowsAffected,
         lastInsertId: result.lastInsertId,
@@ -39,7 +39,7 @@ export async function createTauriSqlExecutor(
       sql: string,
       params: readonly SqlParam[] = [],
     ): Promise<T[]> {
-      return database.select<T[]>(sql, normalizeSqlParams(params));
+      return database.select<T[]>(sql, normalizeTauriParams(params));
     },
 
     async beginTransaction(): Promise<TransactionSession> {
@@ -53,7 +53,7 @@ export async function createTauriSqlExecutor(
           return invoke<SqlExecuteResult>("sql_tx_execute", {
             txId,
             query: sql,
-            values: normalizeTauriTxParams(params),
+            values: normalizeTauriParams(params),
           });
         },
 
@@ -64,7 +64,7 @@ export async function createTauriSqlExecutor(
           return invoke<T[]>("sql_tx_select", {
             txId,
             query: sql,
-            values: normalizeTauriTxParams(params),
+            values: normalizeTauriParams(params),
           });
         },
 

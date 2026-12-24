@@ -727,4 +727,66 @@ describe("Tauri SQLite executor atomic transactions", () => {
       "sql_tx_commit:2",
     ]);
   });
+
+  it("normalizes Uint8Array and boolean parameters identically in standalone and transactional Tauri operations", async () => {
+    const calls = setupMockTauriIpc();
+    const db = await createTauriSqlExecutor("sqlite:test.db");
+
+    const executeParams = [
+      true,
+      new Uint8Array([0, 127, 255]),
+      "ok",
+      null,
+    ] as const;
+    const selectParams = [false, new Uint8Array([1, 2, 3])] as const;
+
+    await db.execute(
+      "INSERT INTO blobs (flag, payload, label, empty) VALUES ($1, $2, $3, $4)",
+      executeParams,
+    );
+    await db.select(
+      "SELECT id FROM blobs WHERE flag = $1 AND payload = $2",
+      selectParams,
+    );
+
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        "INSERT INTO blobs (flag, payload, label, empty) VALUES ($1, $2, $3, $4)",
+        executeParams,
+      );
+      await tx.select(
+        "SELECT id FROM blobs WHERE flag = $1 AND payload = $2",
+        selectParams,
+      );
+    });
+
+    const standaloneExecute = calls.find(
+      (call) =>
+        call.cmd === "plugin:sql|execute" &&
+        call.args.query ===
+          "INSERT INTO blobs (flag, payload, label, empty) VALUES ($1, $2, $3, $4)",
+    );
+    const txExecute = calls.find((call) => call.cmd === "sql_tx_execute");
+    const standaloneSelect = calls.find(
+      (call) => call.cmd === "plugin:sql|select",
+    );
+    const txSelect = calls.find((call) => call.cmd === "sql_tx_select");
+
+    expect(standaloneExecute?.args.values).toEqual([
+      1,
+      [0, 127, 255],
+      "ok",
+      null,
+    ]);
+    expect(txExecute?.args.values).toEqual(standaloneExecute?.args.values);
+    expect(Array.isArray((standaloneExecute?.args.values as unknown[])[1])).toBe(
+      true,
+    );
+
+    expect(standaloneSelect?.args.values).toEqual([0, [1, 2, 3]]);
+    expect(txSelect?.args.values).toEqual(standaloneSelect?.args.values);
+    expect(Array.isArray((standaloneSelect?.args.values as unknown[])[1])).toBe(
+      true,
+    );
+  });
 });
