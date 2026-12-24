@@ -5,7 +5,6 @@ import {
 } from "../../database";
 import {
   assertBankAccountForUser,
-  assertOptionalLinkedEntityForUser,
   ENTRY_SELECT_COLUMNS,
   type EntryRow,
   findEntryByIdForUser,
@@ -16,6 +15,7 @@ import {
   assertValidIsoDate,
   getFinancialMonthWindow,
 } from "./financial-month";
+import { assertOptionalLinkedEntityForUser } from "./linked-entity-helpers";
 import { normalizePtBrText } from "./pt-br-text";
 import type {
   App,
