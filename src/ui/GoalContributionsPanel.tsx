@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { App, GoalContribution } from "../packages/finance-app";
 import { formatCentsAsBrl, parsePositiveBrlCents } from "./brl";
+import { ConfirmDeleteBar } from "./ConfirmDeleteBar";
 import { formatIsoDatePtBr, getTodayIsoDate } from "./dates";
 import { getErrorMessage } from "./error-message";
+import { usePanelAction } from "./use-panel-action";
 
 interface ContributionFormValues {
   readonly amountInput: string;
@@ -10,7 +12,7 @@ interface ContributionFormValues {
   readonly note: string;
 }
 
-type PendingAction = "idle" | "saving-form" | "deleting";
+type ContributionAction = "saving-form" | "deleting";
 
 function createInitialContributionForm(): ContributionFormValues {
   return {
@@ -46,11 +48,16 @@ export function GoalContributionsPanel({
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null,
   );
-  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const {
+    pendingAction,
+    isBusy,
+    errorMessage,
+    successMessage,
+    setErrorMessage,
+    clearFeedback,
+    runAction,
+  } = usePanelAction<ContributionAction>();
 
-  const isBusy = pendingAction !== "idle";
   const isDisabled = isBusy || parentBusy;
   const hasLoadedCurrentGoal = loadedGoalId === goalId;
 
@@ -79,30 +86,9 @@ export function GoalContributionsPanel({
     };
   }, [app, goalId, reloadTick]);
 
-  async function runContributionMutation(
-    actionKind: Exclude<PendingAction, "idle">,
-    action: () => Promise<void>,
-    message: string,
-  ) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setPendingAction(actionKind);
-    try {
-      await action();
-      setReloadTick((current) => current + 1);
-      onChanged();
-      setSuccessMessage(message);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setPendingAction("idle");
-    }
-  }
-
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
 
     const amountCents = parsePositiveBrlCents(form.amountInput);
     if (amountCents === null) {
@@ -118,27 +104,38 @@ export function GoalContributionsPanel({
       note: form.note.trim() || null,
     };
 
-    await runContributionMutation(
+    await runAction(
       "saving-form",
       async () => {
         await app.goals.addContribution(goalId, payload);
-        setForm(createInitialContributionForm());
       },
-      "Aporte registrado com sucesso.",
+      {
+        successMessage: "Aporte registrado com sucesso.",
+        onSuccess: () => {
+          setForm(createInitialContributionForm());
+          setReloadTick((current) => current + 1);
+          onChanged();
+        },
+      },
     );
   }
 
   async function handleConfirmDelete(contributionId: string) {
-    await runContributionMutation(
+    await runAction(
       "deleting",
       async () => {
-        try {
-          await app.goals.deleteContribution(contributionId);
-        } finally {
-          setConfirmingDeleteId(null);
-        }
+        await app.goals.deleteContribution(contributionId);
       },
-      "Aporte excluído com sucesso.",
+      {
+        successMessage: "Aporte excluído com sucesso.",
+        onSuccess: () => {
+          setReloadTick((current) => current + 1);
+          onChanged();
+        },
+        onFinally: () => {
+          setConfirmingDeleteId(null);
+        },
+      },
     );
   }
 
@@ -270,33 +267,15 @@ export function GoalContributionsPanel({
               </div>
 
               {confirmingDeleteId === contribution.id && (
-                <div className="confirm-delete-bar">
-                  <span>
-                    Excluir este Aporte de{" "}
-                    <strong>{formatCentsAsBrl(contribution.amountCents)}</strong>
-                    ?
-                  </span>
-                  <div className="entity-actions">
-                    <button
-                      type="button"
-                      className="danger-button"
-                      onClick={() => handleConfirmDelete(contribution.id)}
-                      disabled={isDisabled}
-                    >
-                      {pendingAction === "deleting"
-                        ? "Excluindo..."
-                        : "Confirmar exclusão"}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => setConfirmingDeleteId(null)}
-                      disabled={isDisabled}
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                </div>
+                <ConfirmDeleteBar
+                  disabled={isDisabled}
+                  deleting={pendingAction === "deleting"}
+                  onConfirm={() => handleConfirmDelete(contribution.id)}
+                  onCancel={() => setConfirmingDeleteId(null)}
+                >
+                  Excluir este Aporte de{" "}
+                  <strong>{formatCentsAsBrl(contribution.amountCents)}</strong>?
+                </ConfirmDeleteBar>
               )}
             </li>
           ))}

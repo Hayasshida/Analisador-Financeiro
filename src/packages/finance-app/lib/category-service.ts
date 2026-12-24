@@ -2,7 +2,7 @@ import type { SqlExecutor } from "../../database";
 import { createNamedEntityService } from "./named-entity-service";
 import type { App, User } from "./types";
 
-const DEFAULT_CATEGORIES: readonly string[] = [
+export const DEFAULT_CATEGORIES: readonly string[] = [
   "Alimentação",
   "Moradia",
   "Transporte",

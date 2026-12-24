@@ -407,4 +407,83 @@ describe("Metas UI", () => {
       screen.queryByText("Objetivo Secreto da Ana"),
     ).not.toBeInTheDocument();
   });
+
+  it("uses glossary capitalization and correct singular vs plural Aportes copy in Objetivo de Economia delete confirmation", async () => {
+    const { app, user } = await loginAndSeedBase(createTestDb);
+
+    const singleGoal = await app.goals.createSavingsGoal({
+      name: "Reserva Única",
+      targetCents: 200_000,
+    });
+    await app.goals.addContribution(singleGoal.id, {
+      amountCents: 50_000,
+      contributedOn: "2026-03-10",
+    });
+
+    const multiGoal = await app.goals.createSavingsGoal({
+      name: "Viagem em Família",
+      targetCents: 500_000,
+    });
+    await app.goals.addContribution(multiGoal.id, {
+      amountCents: 100_000,
+      contributedOn: "2026-03-10",
+    });
+    await app.goals.addContribution(multiGoal.id, {
+      amountCents: 150_000,
+      contributedOn: "2026-03-12",
+    });
+
+    await user.click(screen.getByRole("button", { name: /^metas$/i }));
+    const savingsSection = await screen.findByRole("region", {
+      name: /objetivos de economia/i,
+    });
+
+    expect(
+      within(savingsSection).getByText(
+        (_, node) =>
+          node?.tagName === "P" &&
+          node.textContent?.includes("Acompanhe Metas de médio e longo prazo") ===
+            true,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(savingsSection).getByLabelText("Nome do Objetivo de Economia"),
+    ).toBeInTheDocument();
+    expect(
+      within(savingsSection).getByRole("button", {
+        name: "Criar Objetivo de Economia",
+      }),
+    ).toBeInTheDocument();
+
+    const savingsList = await within(savingsSection).findByRole("list", {
+      name: /lista de objetivos de economia/i,
+    });
+
+    const singleCard = (
+      await within(savingsList).findByText("Reserva Única")
+    ).closest("li")!;
+    await user.click(
+      within(singleCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      within(singleCard).getByText(
+        /1 Aporte registrado neste Objetivo de Economia também será removido\./,
+      ),
+    ).toBeInTheDocument();
+    await user.click(
+      within(singleCard).getByRole("button", { name: /^cancelar$/i }),
+    );
+
+    const multiCard = within(savingsList)
+      .getByText("Viagem em Família")
+      .closest("li")!;
+    await user.click(
+      within(multiCard).getByRole("button", { name: /^excluir$/i }),
+    );
+    expect(
+      within(multiCard).getByText(
+        /Os 2 Aportes registrados neste Objetivo de Economia também serão removidos\./,
+      ),
+    ).toBeInTheDocument();
+  });
 });

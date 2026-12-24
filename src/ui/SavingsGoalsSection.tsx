@@ -5,13 +5,15 @@ import {
   formatCentsForInput,
   parsePositiveBrlCents,
 } from "./brl";
+import { ConfirmDeleteBar } from "./ConfirmDeleteBar";
 import { formatDeadlineDistancePtBr, formatIsoDatePtBr } from "./dates";
 import { getErrorMessage } from "./error-message";
 import { GoalContributionsPanel } from "./GoalContributionsPanel";
 import { GoalProgressBar } from "./GoalProgressBar";
 import { formatPercentPtBr } from "./percent";
+import { usePanelAction } from "./use-panel-action";
 
-type PendingAction = "idle" | "saving-form" | "deleting";
+type SavingsGoalAction = "saving-form" | "deleting";
 
 interface SavingsGoalFormValues {
   readonly name: string;
@@ -44,11 +46,15 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
   >(null);
   const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
 
-  const [pendingAction, setPendingAction] = useState<PendingAction>("idle");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  const isBusy = pendingAction !== "idle";
+  const {
+    pendingAction,
+    isBusy,
+    errorMessage,
+    successMessage,
+    setErrorMessage,
+    clearFeedback,
+    runAction,
+  } = usePanelAction<SavingsGoalAction>();
 
   const resetGoalForm = useCallback(() => {
     setEditingGoalId(null);
@@ -93,45 +99,22 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
       deadlineOn: goal.deadlineOn ?? "",
     });
     setConfirmingDeleteGoalId(null);
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
   }
 
   function handleCancelEdit() {
     resetGoalForm();
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
   }
 
   function handleToggleContributions(goalId: string) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
     setExpandedGoalId((current) => (current === goalId ? null : goalId));
-  }
-
-  async function runMutation(
-    actionKind: Exclude<PendingAction, "idle">,
-    action: () => Promise<void>,
-    message: string,
-  ) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setPendingAction(actionKind);
-    try {
-      await action();
-      triggerReload();
-      setSuccessMessage(message);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error));
-    } finally {
-      setPendingAction("idle");
-    }
   }
 
   async function handleGoalSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    clearFeedback();
 
     const targetCents = parsePositiveBrlCents(goalForm.targetInput);
     if (targetCents === null) {
@@ -148,7 +131,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
     };
 
     const isEditing = editingGoalId !== null;
-    await runMutation(
+    await runAction(
       "saving-form",
       async () => {
         if (isEditing) {
@@ -156,31 +139,40 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
         } else {
           await app.goals.createSavingsGoal(payload);
         }
-        resetGoalForm();
       },
-      isEditing
-        ? "Objetivo de Economia atualizado com sucesso."
-        : "Objetivo de Economia criado com sucesso.",
+      {
+        successMessage: isEditing
+          ? "Objetivo de Economia atualizado com sucesso."
+          : "Objetivo de Economia criado com sucesso.",
+        onSuccess: () => {
+          resetGoalForm();
+          triggerReload();
+        },
+      },
     );
   }
 
   async function handleConfirmDeleteGoal(goal: SavingsGoalProgress) {
-    await runMutation(
+    await runAction(
       "deleting",
       async () => {
-        try {
-          await app.goals.delete(goal.id);
+        await app.goals.delete(goal.id);
+      },
+      {
+        successMessage: "Meta excluída com sucesso.",
+        onSuccess: () => {
           if (editingGoalId === goal.id) {
             resetGoalForm();
           }
           if (expandedGoalId === goal.id) {
             setExpandedGoalId(null);
           }
-        } finally {
+          triggerReload();
+        },
+        onFinally: () => {
           setConfirmingDeleteGoalId(null);
-        }
+        },
       },
-      "Meta excluída com sucesso.",
     );
   }
 
@@ -191,15 +183,17 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
         <span className="count-pill">{goals.length}</span>
       </div>
       <p className="panel-description">
-        Acompanhe metas de médio e longo prazo com <strong>Aportes</strong>{" "}
-        manuais independentes do saldo das suas <strong>Contas Bancárias</strong>
-        .
+        Acompanhe <strong>Metas</strong> de médio e longo prazo com{" "}
+        <strong>Aportes</strong> manuais independentes do saldo das suas{" "}
+        <strong>Contas Bancárias</strong>.
       </p>
 
       <form className="settings-form" onSubmit={handleGoalSubmit} noValidate>
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="savings-goal-name">Nome do objetivo</label>
+            <label htmlFor="savings-goal-name">
+              Nome do Objetivo de Economia
+            </label>
             <input
               id="savings-goal-name"
               type="text"
@@ -270,7 +264,7 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
               ? "Salvando..."
               : editingGoalId !== null
                 ? "Salvar alterações"
-                : "Criar Objetivo"}
+                : "Criar Objetivo de Economia"}
           </button>
           {editingGoalId !== null && (
             <button
@@ -380,35 +374,20 @@ export function SavingsGoalsSection({ app }: SavingsGoalsSectionProps) {
                   </dl>
 
                   {confirmingDeleteGoalId === goal.id && (
-                    <div className="confirm-delete-bar">
-                      <span>
-                        Excluir o <strong>Objetivo de Economia</strong>{" "}
-                        <strong>{goal.name}</strong>?{" "}
-                        {goal.contributionsCount > 0
-                          ? `Os ${goal.contributionsCount} Aportes registrados neste objetivo também serão removidos.`
+                    <ConfirmDeleteBar
+                      disabled={isBusy}
+                      deleting={pendingAction === "deleting"}
+                      onConfirm={() => handleConfirmDeleteGoal(goal)}
+                      onCancel={() => setConfirmingDeleteGoalId(null)}
+                    >
+                      Excluir o <strong>Objetivo de Economia</strong>{" "}
+                      <strong>{goal.name}</strong>?{" "}
+                      {goal.contributionsCount === 1
+                        ? "1 Aporte registrado neste Objetivo de Economia também será removido."
+                        : goal.contributionsCount > 1
+                          ? `Os ${goal.contributionsCount} Aportes registrados neste Objetivo de Economia também serão removidos.`
                           : "Nenhum Aporte registrado."}
-                      </span>
-                      <div className="entity-actions">
-                        <button
-                          type="button"
-                          className="danger-button"
-                          onClick={() => handleConfirmDeleteGoal(goal)}
-                          disabled={isBusy}
-                        >
-                          {pendingAction === "deleting"
-                            ? "Excluindo..."
-                            : "Confirmar exclusão"}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          onClick={() => setConfirmingDeleteGoalId(null)}
-                          disabled={isBusy}
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-                    </div>
+                    </ConfirmDeleteBar>
                   )}
 
                   {isExpanded && (
