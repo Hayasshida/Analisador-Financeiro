@@ -1,10 +1,12 @@
 import {
   AppError,
+  BANK_ACCOUNT_TYPES,
   getFinancialMonthWindow,
   getReferenceMonthForDate,
   shiftReferenceMonth,
   type App,
   type BankAccount,
+  type BankAccountType,
   type Category,
   type DashboardSummary,
   type Entry,
@@ -14,37 +16,169 @@ import {
   type SavingsGoal,
   type User,
 } from "../packages/finance-app";
+import {
+  assertValidFinancialMonthStartDay,
+  assertValidIsoDate,
+  compareByNamePtBr,
+  DEFAULT_CATEGORIES,
+  MIN_PASSWORD_LENGTH,
+  normalizePtBrText,
+  roundPercentOneDecimal,
+} from "../packages/finance-app/helpers";
 import { getTodayIsoDate } from "../ui/dates";
 
-function roundPercentOneDecimal(numerator: number, denominator: number): number {
-  return Math.round((numerator / denominator) * 1000) / 10;
-}
-
-function normalizePtBr(value: string): string {
-  return value.normalize("NFC").toLocaleLowerCase("pt-BR");
-}
-
-function compareByNamePtBr(
-  a: { readonly name: string; readonly createdAt: string; readonly id: string },
-  b: { readonly name: string; readonly createdAt: string; readonly id: string },
-): number {
-  const byName = a.name.localeCompare(b.name, "pt-BR");
-  if (byName !== 0) {
-    return byName;
-  }
-  const byCreatedAt = a.createdAt.localeCompare(b.createdAt);
-  if (byCreatedAt !== 0) {
-    return byCreatedAt;
-  }
-  return a.id.localeCompare(b.id);
-}
+const ARCHIVED_ENTRY_ACCOUNT_MESSAGE =
+  "Não é possível registrar Lançamentos em uma Conta Bancária arquivada.";
 
 function compareEntriesDesc(a: Entry, b: Entry): number {
   const byDate = b.occurredOn.localeCompare(a.occurredOn);
   if (byDate !== 0) {
     return byDate;
   }
+  const byCreatedAt = b.createdAt.localeCompare(a.createdAt);
+  if (byCreatedAt !== 0) {
+    return byCreatedAt;
+  }
   return b.id.localeCompare(a.id);
+}
+
+function compareContributionsDesc(
+  a: GoalContribution,
+  b: GoalContribution,
+): number {
+  const byDate = b.contributedOn.localeCompare(a.contributedOn);
+  if (byDate !== 0) {
+    return byDate;
+  }
+  const byCreatedAt = b.createdAt.localeCompare(a.createdAt);
+  if (byCreatedAt !== 0) {
+    return byCreatedAt;
+  }
+  return b.id.localeCompare(a.id);
+}
+
+function validateMonthlyLimitFields(input: {
+  readonly name: string;
+  readonly targetCents: number;
+  readonly categoryId?: string | null;
+  readonly personId?: string | null;
+}): {
+  readonly name: string;
+  readonly targetCents: number;
+  readonly categoryId: string | null;
+  readonly personId: string | null;
+} {
+  const name = input.name.trim();
+  if (!name) {
+    throw new AppError("VALIDATION_ERROR", "Informe o nome da Meta.");
+  }
+  if (!Number.isSafeInteger(input.targetCents) || input.targetCents <= 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Informe um valor limite válido maior que R$ 0,00.",
+    );
+  }
+  return {
+    name,
+    targetCents: input.targetCents,
+    categoryId: input.categoryId ?? null,
+    personId: input.personId ?? null,
+  };
+}
+
+function validateSavingsGoalFields(input: {
+  readonly name: string;
+  readonly targetCents: number;
+  readonly deadlineOn?: string | null;
+}): {
+  readonly name: string;
+  readonly targetCents: number;
+  readonly deadlineOn: string | null;
+} {
+  const name = input.name.trim();
+  if (!name) {
+    throw new AppError("VALIDATION_ERROR", "Informe o nome da Meta.");
+  }
+  if (!Number.isSafeInteger(input.targetCents) || input.targetCents <= 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Informe um valor-alvo válido maior que R$ 0,00.",
+    );
+  }
+  const rawDeadline = input.deadlineOn?.trim() ?? "";
+  const deadlineOn = rawDeadline ? assertValidIsoDate(rawDeadline) : null;
+  return {
+    name,
+    targetCents: input.targetCents,
+    deadlineOn,
+  };
+}
+
+function validateContributionFields(input: {
+  readonly amountCents: number;
+  readonly contributedOn: string;
+  readonly note?: string | null;
+}): {
+  readonly amountCents: number;
+  readonly contributedOn: string;
+  readonly note: string | null;
+} {
+  if (!Number.isSafeInteger(input.amountCents) || input.amountCents <= 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Informe um valor de Aporte válido maior que R$ 0,00.",
+    );
+  }
+  const contributedOn = assertValidIsoDate(input.contributedOn.trim());
+  const trimmedNote = input.note?.trim() ?? "";
+  return {
+    amountCents: input.amountCents,
+    contributedOn,
+    note: trimmedNote || null,
+  };
+}
+
+function validateEntryFields(input: {
+  readonly bankAccountId: string;
+  readonly amountCents: number;
+  readonly occurredOn: string;
+  readonly description: string;
+  readonly personId?: string | null;
+  readonly categoryId?: string | null;
+}): {
+  readonly bankAccountId: string;
+  readonly amountCents: number;
+  readonly occurredOn: string;
+  readonly description: string;
+  readonly personId: string | null;
+  readonly categoryId: string | null;
+} {
+  const bankAccountId = input.bankAccountId.trim();
+  if (!bankAccountId) {
+    throw new AppError("VALIDATION_ERROR", "Selecione uma Conta Bancária.");
+  }
+  if (!Number.isSafeInteger(input.amountCents) || input.amountCents === 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Informe um valor válido diferente de R$ 0,00.",
+    );
+  }
+  const occurredOn = assertValidIsoDate(input.occurredOn.trim());
+  const description = input.description.trim();
+  if (!description) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Informe a descrição do Lançamento.",
+    );
+  }
+  return {
+    bankAccountId,
+    amountCents: input.amountCents,
+    occurredOn,
+    description,
+    personId: input.personId ?? null,
+    categoryId: input.categoryId ?? null,
+  };
 }
 
 interface PreviewUserRecord {
@@ -52,19 +186,58 @@ interface PreviewUserRecord {
   password: string | null;
 }
 
-const MIN_PREVIEW_PASSWORD_LENGTH = 6;
+const VALID_BANK_ACCOUNT_TYPES = new Set<string>(BANK_ACCOUNT_TYPES);
 
-const DEFAULT_PREVIEW_CATEGORIES: readonly string[] = [
-  "Alimentação",
-  "Moradia",
-  "Transporte",
-  "Saúde",
-  "Lazer",
-  "Educação",
-  "Assinaturas",
-  "Salário",
-  "Outros",
-];
+function validateBankAccountFields(input: {
+  readonly name: string;
+  readonly institution?: string | null;
+  readonly accountType: BankAccountType;
+  readonly initialBalanceCents: number;
+}): {
+  readonly name: string;
+  readonly institution: string | null;
+  readonly accountType: BankAccountType;
+  readonly initialBalanceCents: number;
+} {
+  const name = input.name.trim();
+  if (!name) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Informe o nome da Conta Bancária.",
+    );
+  }
+  if (!VALID_BANK_ACCOUNT_TYPES.has(input.accountType)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Selecione um tipo de Conta Bancária válido.",
+    );
+  }
+  if (!Number.isSafeInteger(input.initialBalanceCents)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Informe um saldo inicial válido em R$.",
+    );
+  }
+  return {
+    name,
+    institution: input.institution?.trim() || null,
+    accountType: input.accountType,
+    initialBalanceCents:
+      input.initialBalanceCents === 0 ? 0 : input.initialBalanceCents,
+  };
+}
+
+function assertValidExpectedMonthlyIncomeCents(value: number | null): void {
+  if (value === null) {
+    return;
+  }
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Informe uma renda mensal esperada válida (maior ou igual a R$ 0,00).",
+    );
+  }
+}
 
 function compareBreakdownDesc(
   a: { readonly totalCents: number; readonly label: string },
@@ -303,7 +476,10 @@ export function createBrowserPreviewApp(): App {
   function requireCurrentUserRecord(): PreviewUserRecord {
     const record = getCurrentUserRecord();
     if (!record) {
-      throw new AppError("UNAUTHENTICATED", "Faça login para continuar.");
+      throw new AppError(
+        "UNAUTHENTICATED",
+        "É necessário fazer login para acessar este recurso.",
+      );
     }
     return record;
   }
@@ -358,17 +534,46 @@ export function createBrowserPreviewApp(): App {
     }
   }
 
-  function assertSavingsGoalOwnedByUser(
+  function requireMonthlyLimitOwnedByUser(
     goalId: string,
     userId: string,
+    mismatchMessage: string,
+  ): MonthlyLimitGoal {
+    const goal = monthlyLimits.find(
+      (candidate) => candidate.id === goalId && candidate.userId === userId,
+    );
+    if (goal) {
+      return goal;
+    }
+    if (
+      savingsGoals.some(
+        (candidate) => candidate.id === goalId && candidate.userId === userId,
+      )
+    ) {
+      throw new AppError("VALIDATION_ERROR", mismatchMessage);
+    }
+    throw new AppError("NOT_FOUND", "Meta não encontrada.");
+  }
+
+  function requireSavingsGoalOwnedByUser(
+    goalId: string,
+    userId: string,
+    mismatchMessage: string,
   ): SavingsGoal {
     const goal = savingsGoals.find(
       (candidate) => candidate.id === goalId && candidate.userId === userId,
     );
-    if (!goal) {
-      throw new AppError("NOT_FOUND", "Meta não encontrada.");
+    if (goal) {
+      return goal;
     }
-    return goal;
+    if (
+      monthlyLimits.some(
+        (candidate) => candidate.id === goalId && candidate.userId === userId,
+      )
+    ) {
+      throw new AppError("VALIDATION_ERROR", mismatchMessage);
+    }
+    throw new AppError("NOT_FOUND", "Meta não encontrada.");
   }
 
   function createPreviewNamedEntityApi<
@@ -403,11 +608,12 @@ export function createBrowserPreviewApp(): App {
         if (!name) {
           throw new AppError("VALIDATION_ERROR", messages.requiredName);
         }
-        const key = normalizePtBr(name);
+        const key = normalizePtBrText(name);
         if (
           getItems().some(
             (item) =>
-              item.userId === current.id && normalizePtBr(item.name) === key,
+              item.userId === current.id &&
+              normalizePtBrText(item.name) === key,
           )
         ) {
           throw new AppError("ALREADY_EXISTS", messages.alreadyExists);
@@ -434,13 +640,13 @@ export function createBrowserPreviewApp(): App {
         if (!target) {
           throw new AppError("NOT_FOUND", messages.notFound);
         }
-        const key = normalizePtBr(name);
+        const key = normalizePtBrText(name);
         if (
           items.some(
             (item) =>
               item.userId === current.id &&
               item.id !== id &&
-              normalizePtBr(item.name) === key,
+              normalizePtBrText(item.name) === key,
           )
         ) {
           throw new AppError("ALREADY_EXISTS", messages.alreadyExists);
@@ -555,36 +761,40 @@ export function createBrowserPreviewApp(): App {
     },
     async createMonthlyLimit(input) {
       const current = requireUser();
-      assertOptionalCategoryOwnedByUser(input.categoryId, current.id);
-      assertOptionalPersonOwnedByUser(input.personId, current.id);
+      const validated = validateMonthlyLimitFields(input);
+      assertOptionalCategoryOwnedByUser(validated.categoryId, current.id);
+      assertOptionalPersonOwnedByUser(validated.personId, current.id);
+      const now = new Date().toISOString();
       const goal: MonthlyLimitGoal = {
         id: crypto.randomUUID(),
         userId: current.id,
         type: "monthly_limit",
-        name: input.name.trim(),
-        targetCents: input.targetCents,
-        categoryId: input.categoryId ?? null,
-        personId: input.personId ?? null,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        name: validated.name,
+        targetCents: validated.targetCents,
+        categoryId: validated.categoryId,
+        personId: validated.personId,
+        createdAt: now,
+        updatedAt: now,
       };
       monthlyLimits = [...monthlyLimits, goal];
       return goal;
     },
     async updateMonthlyLimit(id, input) {
       const current = requireUser();
-      const updated = monthlyLimits.find(
-        (g) => g.id === id && g.userId === current.id,
+      const validated = validateMonthlyLimitFields(input);
+      const updated = requireMonthlyLimitOwnedByUser(
+        id,
+        current.id,
+        "A Meta informada não é um Limite de Gasto Mensal.",
       );
-      if (!updated) throw new AppError("NOT_FOUND", "Meta não encontrada.");
-      assertOptionalCategoryOwnedByUser(input.categoryId, current.id);
-      assertOptionalPersonOwnedByUser(input.personId, current.id);
+      assertOptionalCategoryOwnedByUser(validated.categoryId, current.id);
+      assertOptionalPersonOwnedByUser(validated.personId, current.id);
       const next: MonthlyLimitGoal = {
         ...updated,
-        name: input.name.trim(),
-        targetCents: input.targetCents,
-        categoryId: input.categoryId ?? null,
-        personId: input.personId ?? null,
+        name: validated.name,
+        targetCents: validated.targetCents,
+        categoryId: validated.categoryId,
+        personId: validated.personId,
         updatedAt: new Date().toISOString(),
       };
       monthlyLimits = monthlyLimits.map((g) =>
@@ -616,27 +826,34 @@ export function createBrowserPreviewApp(): App {
     },
     async createSavingsGoal(input) {
       const current = requireUser();
+      const validated = validateSavingsGoalFields(input);
+      const now = new Date().toISOString();
       const goal: SavingsGoal = {
         id: crypto.randomUUID(),
         userId: current.id,
         type: "savings_goal",
-        name: input.name.trim(),
-        targetCents: input.targetCents,
-        deadlineOn: input.deadlineOn ?? null,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        name: validated.name,
+        targetCents: validated.targetCents,
+        deadlineOn: validated.deadlineOn,
+        createdAt: now,
+        updatedAt: now,
       };
       savingsGoals = [...savingsGoals, goal];
       return goal;
     },
     async updateSavingsGoal(id, input) {
       const current = requireUser();
-      const updated = assertSavingsGoalOwnedByUser(id, current.id);
+      const validated = validateSavingsGoalFields(input);
+      const updated = requireSavingsGoalOwnedByUser(
+        id,
+        current.id,
+        "A Meta informada não é um Objetivo de Economia.",
+      );
       const next: SavingsGoal = {
         ...updated,
-        name: input.name.trim(),
-        targetCents: input.targetCents,
-        deadlineOn: input.deadlineOn ?? null,
+        name: validated.name,
+        targetCents: validated.targetCents,
+        deadlineOn: validated.deadlineOn,
         updatedAt: new Date().toISOString(),
       };
       savingsGoals = savingsGoals.map((g) =>
@@ -664,21 +881,30 @@ export function createBrowserPreviewApp(): App {
     },
     async listContributions(goalId) {
       const current = requireUser();
-      assertSavingsGoalOwnedByUser(goalId, current.id);
-      return contributions.filter(
-        (c) => c.userId === current.id && c.goalId === goalId,
+      requireSavingsGoalOwnedByUser(
+        goalId,
+        current.id,
+        "Aportes existem apenas para Objetivos de Economia.",
       );
+      return contributions
+        .filter((c) => c.userId === current.id && c.goalId === goalId)
+        .sort(compareContributionsDesc);
     },
     async addContribution(goalId, input) {
       const current = requireUser();
-      assertSavingsGoalOwnedByUser(goalId, current.id);
+      const validated = validateContributionFields(input);
+      requireSavingsGoalOwnedByUser(
+        goalId,
+        current.id,
+        "Aportes só podem ser registrados em Objetivos de Economia.",
+      );
       const created: GoalContribution = {
         id: crypto.randomUUID(),
         userId: current.id,
         goalId,
-        amountCents: input.amountCents,
-        contributedOn: input.contributedOn,
-        note: input.note?.trim() || null,
+        amountCents: validated.amountCents,
+        contributedOn: validated.contributedOn,
+        note: validated.note,
         createdAt: new Date().toISOString(),
       };
       contributions = [created, ...contributions];
@@ -702,7 +928,7 @@ export function createBrowserPreviewApp(): App {
     auth: {
       async register(input) {
         const name = input.name.trim();
-        const username = normalizePtBr(input.username.trim());
+        const username = normalizePtBrText(input.username.trim());
         const password = input.password;
 
         if (!name) {
@@ -711,15 +937,15 @@ export function createBrowserPreviewApp(): App {
         if (!username) {
           throw new AppError("VALIDATION_ERROR", "Informe um login válido.");
         }
-        if (password.length < MIN_PREVIEW_PASSWORD_LENGTH) {
+        if (password.length < MIN_PASSWORD_LENGTH) {
           throw new AppError(
             "VALIDATION_ERROR",
-            `A senha deve ter pelo menos ${MIN_PREVIEW_PASSWORD_LENGTH} caracteres.`,
+            `A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`,
           );
         }
         if (
           users.some(
-            (record) => normalizePtBr(record.user.username) === username,
+            (record) => normalizePtBrText(record.user.username) === username,
           )
         ) {
           throw new AppError(
@@ -741,7 +967,7 @@ export function createBrowserPreviewApp(): App {
         users.push({ user: created, password });
         categories = [
           ...categories,
-          ...DEFAULT_PREVIEW_CATEGORIES.map((categoryName) => ({
+          ...DEFAULT_CATEGORIES.map((categoryName) => ({
             id: crypto.randomUUID(),
             userId: created.id,
             name: categoryName,
@@ -751,7 +977,7 @@ export function createBrowserPreviewApp(): App {
         return { ...created };
       },
       async login(input) {
-        const username = normalizePtBr(input.username.trim());
+        const username = normalizePtBrText(input.username.trim());
         const password = input.password;
         if (!username || !password) {
           throw new AppError(
@@ -760,7 +986,7 @@ export function createBrowserPreviewApp(): App {
           );
         }
         const record = users.find(
-          (candidate) => normalizePtBr(candidate.user.username) === username,
+          (candidate) => normalizePtBrText(candidate.user.username) === username,
         );
         if (
           !record ||
@@ -785,10 +1011,20 @@ export function createBrowserPreviewApp(): App {
       },
       async updateProfile(input) {
         const record = requireCurrentUserRecord();
+        const name = input.name.trim();
+        if (!name) {
+          throw new AppError("VALIDATION_ERROR", "Informe o nome do Usuário.");
+        }
+        assertValidExpectedMonthlyIncomeCents(input.expectedMonthlyIncomeCents);
+        assertValidFinancialMonthStartDay(input.financialMonthStartDay);
+        const normalizedIncome =
+          input.expectedMonthlyIncomeCents === 0
+            ? 0
+            : input.expectedMonthlyIncomeCents;
         const updated: User = {
           ...record.user,
-          name: input.name.trim(),
-          expectedMonthlyIncomeCents: input.expectedMonthlyIncomeCents,
+          name,
+          expectedMonthlyIncomeCents: normalizedIncome,
           financialMonthStartDay: input.financialMonthStartDay,
           updatedAt: new Date().toISOString(),
         };
@@ -800,10 +1036,10 @@ export function createBrowserPreviewApp(): App {
         if (!input.currentPassword) {
           throw new AppError("VALIDATION_ERROR", "Informe a senha atual.");
         }
-        if (input.newPassword.length < MIN_PREVIEW_PASSWORD_LENGTH) {
+        if (input.newPassword.length < MIN_PASSWORD_LENGTH) {
           throw new AppError(
             "VALIDATION_ERROR",
-            `A nova senha deve ter pelo menos ${MIN_PREVIEW_PASSWORD_LENGTH} caracteres.`,
+            `A nova senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`,
           );
         }
         if (
@@ -862,20 +1098,19 @@ export function createBrowserPreviewApp(): App {
       },
       async create(input) {
         const current = requireUser();
-        const name = input.name.trim();
-        if (!name) {
-          throw new AppError(
-            "VALIDATION_ERROR",
-            "Informe o nome da Conta Bancária.",
-          );
-        }
+        const validated = validateBankAccountFields({
+          name: input.name,
+          institution: input.institution,
+          accountType: input.accountType,
+          initialBalanceCents: input.initialBalanceCents ?? 0,
+        });
         const created = {
           id: crypto.randomUUID(),
           userId: current.id,
-          name,
-          institution: input.institution?.trim() || null,
-          accountType: input.accountType,
-          initialBalanceCents: input.initialBalanceCents ?? 0,
+          name: validated.name,
+          institution: validated.institution,
+          accountType: validated.accountType,
+          initialBalanceCents: validated.initialBalanceCents,
           archivedAt: null,
           createdAt: new Date().toISOString(),
         };
@@ -884,20 +1119,19 @@ export function createBrowserPreviewApp(): App {
       },
       async update(id, input) {
         const current = requireUser();
-        const target = assertAccountOwnedByUser(id, current.id);
-        const name = input.name.trim();
-        if (!name) {
-          throw new AppError(
-            "VALIDATION_ERROR",
-            "Informe o nome da Conta Bancária.",
-          );
-        }
-        const next = {
-          ...target,
-          name,
-          institution: input.institution?.trim() || null,
+        const validated = validateBankAccountFields({
+          name: input.name,
+          institution: input.institution,
           accountType: input.accountType,
           initialBalanceCents: input.initialBalanceCents,
+        });
+        const target = assertAccountOwnedByUser(id, current.id);
+        const next = {
+          ...target,
+          name: validated.name,
+          institution: validated.institution,
+          accountType: validated.accountType,
+          initialBalanceCents: validated.initialBalanceCents,
         };
         accounts = accounts.map((a) =>
           a.id === id && a.userId === current.id ? next : a,
@@ -907,7 +1141,10 @@ export function createBrowserPreviewApp(): App {
       async archive(id) {
         const current = requireUser();
         const target = assertAccountOwnedByUser(id, current.id);
-        const next = { ...target, archivedAt: new Date().toISOString() };
+        const next = {
+          ...target,
+          archivedAt: target.archivedAt ?? new Date().toISOString(),
+        };
         accounts = accounts.map((a) =>
           a.id === id && a.userId === current.id ? next : a,
         );
@@ -961,7 +1198,7 @@ export function createBrowserPreviewApp(): App {
               }
             }
             if (
-              filter?.bankAccountId &&
+              filter?.bankAccountId !== undefined &&
               entry.bankAccountId !== filter.bankAccountId
             ) {
               return false;
@@ -1007,8 +1244,8 @@ export function createBrowserPreviewApp(): App {
             }
             if (
               filter?.search &&
-              !normalizePtBr(entry.description).includes(
-                normalizePtBr(filter.search.trim()),
+              !normalizePtBrText(entry.description).includes(
+                normalizePtBrText(filter.search.trim()),
               )
             ) {
               return false;
@@ -1019,45 +1256,69 @@ export function createBrowserPreviewApp(): App {
       },
       async create(input) {
         const current = requireUser();
-        assertAccountOwnedByUser(input.bankAccountId, current.id);
-        assertOptionalPersonOwnedByUser(input.personId, current.id);
-        assertOptionalCategoryOwnedByUser(input.categoryId, current.id);
+        const validated = validateEntryFields(input);
+        const account = assertAccountOwnedByUser(
+          validated.bankAccountId,
+          current.id,
+        );
+        if (account.archivedAt !== null) {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            ARCHIVED_ENTRY_ACCOUNT_MESSAGE,
+          );
+        }
+        assertOptionalPersonOwnedByUser(validated.personId, current.id);
+        assertOptionalCategoryOwnedByUser(validated.categoryId, current.id);
+        const now = new Date().toISOString();
         const created: Entry = {
           id: crypto.randomUUID(),
           userId: current.id,
-          bankAccountId: input.bankAccountId,
-          personId: input.personId ?? null,
-          categoryId: input.categoryId ?? null,
-          amountCents: input.amountCents,
-          occurredOn: input.occurredOn,
-          description: input.description.trim(),
+          bankAccountId: validated.bankAccountId,
+          personId: validated.personId,
+          categoryId: validated.categoryId,
+          amountCents: validated.amountCents,
+          occurredOn: validated.occurredOn,
+          description: validated.description,
           source: "manual",
           importKey: null,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
+          createdAt: now,
+          updatedAt: now,
         };
         entries = [created, ...entries];
         return created;
       },
       async update(id, input) {
         const current = requireUser();
+        const validated = validateEntryFields(input);
         const target = entries.find(
           (e) => e.id === id && e.userId === current.id,
         );
         if (!target) {
           throw new AppError("NOT_FOUND", "Lançamento não encontrado.");
         }
-        assertAccountOwnedByUser(input.bankAccountId, current.id);
-        assertOptionalPersonOwnedByUser(input.personId, current.id);
-        assertOptionalCategoryOwnedByUser(input.categoryId, current.id);
+        const destAccount = assertAccountOwnedByUser(
+          validated.bankAccountId,
+          current.id,
+        );
+        if (
+          validated.bankAccountId !== target.bankAccountId &&
+          destAccount.archivedAt !== null
+        ) {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            ARCHIVED_ENTRY_ACCOUNT_MESSAGE,
+          );
+        }
+        assertOptionalPersonOwnedByUser(validated.personId, current.id);
+        assertOptionalCategoryOwnedByUser(validated.categoryId, current.id);
         const next: Entry = {
           ...target,
-          bankAccountId: input.bankAccountId,
-          personId: input.personId ?? null,
-          categoryId: input.categoryId ?? null,
-          amountCents: input.amountCents,
-          occurredOn: input.occurredOn,
-          description: input.description.trim(),
+          bankAccountId: validated.bankAccountId,
+          personId: validated.personId,
+          categoryId: validated.categoryId,
+          amountCents: validated.amountCents,
+          occurredOn: validated.occurredOn,
+          description: validated.description,
           updatedAt: new Date().toISOString(),
         };
         entries = entries.map((e) =>
@@ -1132,11 +1393,6 @@ export function createBrowserPreviewApp(): App {
           (c) => c.userId === current.id,
         );
         const userPeople = people.filter((p) => p.userId === current.id);
-
-        if (query.bankAccountId !== undefined) {
-          assertAccountOwnedByUser(query.bankAccountId, current.id);
-        }
-        assertOptionalPersonOwnedByUser(query.personId, current.id);
 
         const targetAccounts =
           query.bankAccountId !== undefined
